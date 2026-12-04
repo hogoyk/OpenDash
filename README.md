@@ -1,8 +1,18 @@
-# OpenDash
+<p align="center">
+  <img src="game/icon/opendash-icon.svg" alt="OpenDash icon" width="160">
+</p>
 
-![Engine: axmol v3](https://img.shields.io/badge/engine-axmol%20v3-2ea44f)
-![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20Web-lightgrey)
-![Rendering](https://img.shields.io/badge/rendering-Vulkan%20%7C%20WebGPU%20%7C%20WebGL-orange)
+<h1 align="center">OpenDash</h1>
+
+<p align="center">
+  <b><a href="https://opendashweb.com">Play in your browser at opendashweb.com</a></b>
+</p>
+
+<p align="center">
+  <a href="https://axmol.dev/"><img src=".github/badges/engine-axmol.svg" alt="Engine: axmol"></a>
+  <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20Web-lightgrey" alt="Platforms">
+  <img src="https://img.shields.io/badge/rendering-Vulkan%20%7C%20WebGPU%20%7C%20WebGL-orange" alt="Rendering">
+</p>
 
 An open-source client for Geometry Dash 2.2091, on the [axmol](https://github.com/axmolengine/axmol)
 engine, a fork of cocos2d-x.
