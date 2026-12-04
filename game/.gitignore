@@ -1,0 +1,12 @@
+*.o
+*.obj
+*.exe
+*.out
+*.sublime-workspace
+*.sublime-project
+/bin/
+/out/
+/build-docs/
+/proj.android/.idea/*
+/proj.android/app/.cxx/*
+/proj.android/app/src/org/axmol/lib

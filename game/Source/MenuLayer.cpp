@@ -1,0 +1,349 @@
+#include "jukebox/JBHooks.h"
+#include <fstream>
+#include "ODEnv.h"
+#include <cstdlib>
+#include "MenuLayer.h"
+#include "AppDelegate.h"
+
+#include "GarageLayer.h"
+#include "MenuGameLayer.h"
+#include "CreatorLayer.h"
+#include "AlertLayer.h"
+#include "axmol/audio/AudioEngine.h"
+#include "MenuItemSpriteExtra.h"
+
+#include "axmol/platform/PlatformMacros.h"
+#include "PlayLayer.h"
+#include "LoadingCircle.h"
+#include "LevelSelectLayer.h"
+#include "DropDownLayer.h"
+#include "NewsPopup.h"
+#include "MusicDownloadManager.h"
+#include "GameStatsManager.h"
+#include "GameManager.h"
+#include "OptionsLayer.h"
+#include "EndLevelLayer.h"
+#include "axmol/2d/Transition.h"
+#include "axmol/2d/Menu.h"
+#include "axmol/base/Director.h"
+#include "axmol/platform/Application.h"
+#include "axmol/2d/Label.h"
+#include "axmol/base/EventDispatcher.h"
+#include "axmol/base/KeyboardEventListener.h"
+#include "ProfilePage.h"
+#include "RewardsPage.h"
+#include "GameToolbox/log.h"
+#include "GameToolbox/getTextureString.h"
+#include "GameToolbox/keyboard.h"
+#include "GameToolbox/nodes.h"
+#include "GameToolbox/network.h"
+#include "GDMenu.h"
+
+USING_NS_AX;
+
+MenuLayer* MenuLayer::s_current = nullptr;
+
+namespace
+{
+// MenuLayer::onRobTop .. onDiscord (2.2091 0x474360 .. 0x474450): each opens one URL
+void openLink(const char* url)
+{
+	Application::getInstance()->openURL(url);
+}
+
+// a sprite frame button as the main menu builds them: GD makes the image first (scaled before the item exists)
+MenuItemSpriteExtra* frameButton(const char* frame, std::function<void(Node*)> callback, float spriteScale = 1.f)
+{
+	Sprite* image = Sprite::createWithSpriteFrameName(frame);
+	image->setScale(spriteScale);
+	return MenuItemSpriteExtra::create(image, std::move(callback));
+}
+}
+
+// MenuLayer::scene (2.2091 0x471f10)
+Scene* MenuLayer::scene()
+{
+	Scene* scene = Scene::create();
+	scene->addChild(MenuLayer::create());
+	return scene;
+}
+
+MenuLayer* MenuLayer::create()
+{
+	MenuLayer* layer = new (std::nothrow) MenuLayer();
+	if (layer && layer->init())
+	{
+		layer->autorelease();
+		return layer;
+	}
+	AX_SAFE_DELETE(layer);
+	return nullptr;
+}
+
+MenuLayer::~MenuLayer()
+{
+	MusicDownloadManager::getInstance()->removeListener(this);
+	GameManager* gm = GameManager::getInstance();
+	if (s_current == this) s_current = nullptr;
+	if (gm->m_menuLayer == this) gm->m_menuLayer = nullptr;
+}
+
+// MenuLayer::updateUserProfileButton: shown while an account is linked and Offline (gv 0219) is off
+void MenuLayer::updateUserProfileButton()
+{
+	const bool linked = GameToolbox::accountID() > 0 && !GameManager::getInstance()->getGameVariable("0219");
+	if (_profileBtn) _profileBtn->setVisible(linked);
+	if (_profileLabel) _profileLabel->setVisible(linked);
+	if (_viewProfileTxt) _viewProfileTxt->setVisible(linked);
+	if (_chrSelHint) _chrSelHint->setVisible(!linked);
+	if (linked && _profileLabel)
+	{
+		_profileLabel->setString(GameToolbox::accountName());
+		GameToolbox::limitLabelWidth(_profileLabel, 70.f, 0.7f, 0.f);
+	}
+}
+
+void MenuLayer::onNews()
+{
+	NewsPopup::create()->show();
+	// the button took the More Games button's place and still awards its achievement
+	if (!GameStatsManager::isAchievementEarned("geometry.ach.moreGames"))
+		GameStatsManager::reportAchievement("geometry.ach.moreGames");
+	updateNewsBadge();
+}
+
+void MenuLayer::updateNewsBadge()
+{
+	if (!_newsSprite) return;
+	_newsSprite->removeAllChildren();
+	if (GameManager::getInstance()->get<int>("newsLastReadID") >= MusicDownloadManager::getInstance()->latestNewsID())
+		return;
+	Sprite* badge = Sprite::createWithSpriteFrameName("exMark_001.png");
+	badge->setScale(0.8f);
+	const Size size = _newsSprite->getContentSize();
+	badge->setPosition(Vec2((size.width - 8.f) * 0.8f, size.height - 7.f));
+	_newsSprite->addChild(badge, 10);
+}
+
+// MenuLayer::onQuit (2.2091 0x475160) + FLAlert_Clicked button 2 -> endGame
+void MenuLayer::onQuit()
+{
+	AlertLayer* alert = AlertLayer::create("Quit Game", "Are you sure you want to <cr>quit</c>?", "Cancel", "Yes", 300.f, nullptr, nullptr);
+	alert->setBtn2Callback([](Node*)
+	{
+		GameManager::getInstance()->save();
+		Director::getInstance()->end();
+	});
+	alert->show();
+}
+
+// MenuLayer::onMyProfile (0x4742c0)
+void MenuLayer::onMyProfile()
+{
+	const int accountID = GameToolbox::accountID();
+	if (accountID <= 0) return;
+	GameManager::getInstance()->setGameVariable("0048", true);
+	ProfilePage::create(accountID, true)->show();
+}
+
+// MenuLayer::onGarage (0x474f90): GJGarageLayer in a 0.5 s fade
+void MenuLayer::onGarage()
+{
+	GameManager::getInstance()->_openedGarage = true;
+	Director::getInstance()->replaceScene(TransitionFade::create(0.5f, GarageLayer::scene()));
+}
+
+// MenuLayer::onCreator (0x474f00): CreatorLayer in a 0.5 s fade
+void MenuLayer::onCreator()
+{
+	GameManager::getInstance()->_openedCreator = true;
+	Director::getInstance()->replaceScene(TransitionFade::create(0.5f, CreatorLayer::scene()));
+}
+
+// MenuLayer::onPlay (0x474b80): scene enum 8, LevelSelectLayer::scene(0) in a 0.5 s fade
+void MenuLayer::onPlay()
+{
+	GameManager::getInstance()->_sceneEnum = 8;
+	Director::getInstance()->replaceScene(TransitionFade::create(0.5f, LevelSelectLayer::scene(0)));
+}
+
+bool MenuLayer::init()
+{
+	jukebox::initMod();
+	{
+		jukebox::TitleOverrideGuard titleGuard;   // Jukebox: the menu builds with the original track titles
+		if (!initMenu())
+			return false;
+	}
+	jukebox::onMenuLayerInit(this);
+	return true;
+}
+
+// MenuLayer::init (2.2091 0x4720c0), in GD's order. Not ported: the Achievements / Stats / Newgrounds buttons (they do
+// nothing), the controller hints, the mod badge, the TOS and first network test prompts, the Google Play sign-in.
+bool MenuLayer::initMenu()
+{
+	AppDelegate::s_menuReady = true;
+	if (const char* path = odGetenv("OPENDASH_SMOKE_OUT")) { std::ofstream out(path, std::ios::app); out << "MenuLayer::init\n"; }
+	GameManager* gm = GameManager::getInstance();
+	gm->_sceneEnum = 0;
+
+	if (!Node::init()) return false;
+
+	// GameManager::fadeInMenuMusic: gv 0122 silences, else menuLoop.mp3 unless it already plays (the fade is not ported)
+	gm->playMenuMusic();
+
+	const Size win = Director::getInstance()->getVisibleSize();
+	const bool safeMode = gm->getGameVariable("0218");   // parental Safe / Offline
+	const bool offline = gm->getGameVariable("0219");
+
+	_mgl = MenuGameLayer::create();
+	addChild(_mgl);
+
+	Sprite* logo = Sprite::createWithSpriteFrameName("GJ_logo_001.png");
+	addChild(logo, 2);
+	logo->setPosition(Vec2(win.width * 0.5f, win.height - 50.f));
+
+	// play at the menu's origin, garage 110 left and creator 110 right of it; the first-run hints sit at each button's
+	// world position + (-50 / 50, -50) until the screen has been opened
+	MenuItemSpriteExtra* playBtn = frameButton("GJ_playBtn_001.png", [this](Node*) { onPlay(); });
+	GDMenu* mainMenu = GDMenu::createWithItems({playBtn});
+	addChild(mainMenu);
+	mainMenu->setPosition(Vec2(win.width * 0.5f, win.height * 0.5f + 10.f));
+
+	MenuItemSpriteExtra* garageBtn = frameButton("GJ_garageBtn_001.png", [this](Node*) { onGarage(); });
+	mainMenu->addChild(garageBtn);
+	garageBtn->setPosition(playBtn->getPosition() + Vec2(-110.f, 0.f));
+	if (!gm->_openedGarage)
+	{
+		_chrSelHint = Sprite::createWithSpriteFrameName("GJ_chrSel_001.png");
+		addChild(_chrSelHint);
+		_chrSelHint->setPosition(mainMenu->convertToWorldSpace(garageBtn->getPosition()) + Vec2(-50.f, -50.f));
+	}
+
+	MenuItemSpriteExtra* creatorBtn = frameButton("GJ_creatorBtn_001.png", [this](Node*) { onCreator(); });
+	mainMenu->addChild(creatorBtn);
+	creatorBtn->setPosition(playBtn->getPosition() + Vec2(110.f, 0.f));
+	if (!gm->_openedCreator)
+	{
+		Sprite* editHint = Sprite::createWithSpriteFrameName("GJ_lvlEdit_001.png");
+		addChild(editHint);
+		editHint->setPosition(mainMenu->convertToWorldSpace(creatorBtn->getPosition()) + Vec2(50.f, -50.f));
+	}
+
+	// the bottom menu: Achievements, Options, Stats (and Newgrounds outside Safe / Offline), 5 apart
+	GDMenu* bottomMenu = GDMenu::create();
+	addChild(bottomMenu);
+	auto unported = [](Node*) {};
+	MenuItemSpriteExtra* achievementsBtn = frameButton("GJ_achBtn_001.png", unported);
+	bottomMenu->addChild(achievementsBtn);
+	MenuItemSpriteExtra* optionsBtn = frameButton("GJ_optionsBtn_001.png", [this](Node*) { addChild(OptionsLayer::create()); });
+	bottomMenu->addChild(optionsBtn);
+	MenuItemSpriteExtra* statsBtn = frameButton("GJ_statsBtn_001.png", unported);
+	bottomMenu->addChild(statsBtn);
+	if (!safeMode && !offline)
+		bottomMenu->addChild(frameButton("GJ_ngBtn_001.png", unported));
+	bottomMenu->setPosition(Vec2(win.width * 0.5f, 45.f));
+	bottomMenu->alignItemsHorizontallyWithPadding(5.f);
+
+	// the social buttons: images at 0.8, size multiplier 1.1 for RobTop's logo and 1.5 for the rest; Facebook at (22, 55) on
+	// screen, Twitter / YouTube / Twitch 29 apart after it, Discord under YouTube
+	MenuItemSpriteExtra* robTopBtn = frameButton("robtoplogo_small.png", [](Node*) { openLink("https://www.geometrydash.com"); }, 0.8f);
+	robTopBtn->setSizeMult(1.1f);
+	GDMenu* socialMenu = GDMenu::createWithItems({robTopBtn});
+	addChild(socialMenu, 2);
+	socialMenu->setPosition(Vec2(50.f, 30.f - 5.f));
+
+	MenuItemSpriteExtra* facebookBtn = frameButton("gj_fbIcon_001.png", [](Node*) { openLink("https://www.facebook.com/geometrydash"); }, 0.8f);
+	MenuItemSpriteExtra* twitterBtn = frameButton("gj_twIcon_001.png", [](Node*) { openLink("https://twitter.com/robtopgames"); }, 0.8f);
+	MenuItemSpriteExtra* youTubeBtn = frameButton("gj_ytIcon_001.png", [](Node*) { openLink("https://www.youtube.com/user/RobTopGames"); }, 0.8f);
+	MenuItemSpriteExtra* twitchBtn = frameButton("gj_twitchIcon_001.png", [](Node*) { openLink("https://www.twitch.tv/directory/category/geometry-dash"); }, 0.8f);
+	MenuItemSpriteExtra* discordBtn = frameButton("gj_discordIcon_001.png", [](Node*) { openLink("https://discord.com/invite/geometrydash"); }, 0.8f);
+	for (MenuItemSpriteExtra* btn : {facebookBtn, twitterBtn, youTubeBtn, twitchBtn, discordBtn})
+	{
+		btn->setSizeMult(1.5f);
+		socialMenu->addChild(btn);
+	}
+	facebookBtn->setPosition(socialMenu->convertToNodeSpace(Vec2(22.f, 30.f + 25.f)));
+	twitterBtn->setPosition(facebookBtn->getPosition() + Vec2(29.f, 0.f));
+	youTubeBtn->setPosition(twitterBtn->getPosition() + Vec2(29.f, 0.f));
+	twitchBtn->setPosition(youTubeBtn->getPosition() + Vec2(29.f, 0.f));
+	discordBtn->setPosition(youTubeBtn->getPosition() + Vec2(29.f, -29.f));
+	if (safeMode || offline)
+		socialMenu->setVisible(false);
+
+	// the news button (GJ_newsBtn_001 at 0.85) sits where More Games was, bottom right; Offline hides and disables the
+	// button, not its menu
+	_newsSprite = Sprite::createWithSpriteFrameName("GJ_newsBtn_001.png");
+	_newsSprite->setScale(0.85f);
+	MenuItemSpriteExtra* newsBtn = MenuItemSpriteExtra::create(_newsSprite, [this](Node*) { onNews(); });
+	GDMenu* moreMenu = GDMenu::createWithItems({newsBtn});
+	addChild(moreMenu, 2);
+	moreMenu->setPosition(Vec2(win.width - 43.f, 45.f));
+	if (offline)
+	{
+		newsBtn->setVisible(false);
+		newsBtn->setEnabled(false);
+	}
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+	// 2.2091 0x472e60: the quit button, GJ_closeBtn_001 at 0.7, top left; Windows only (not Android / web)
+	MenuItemSpriteExtra* closeBtn = frameButton("GJ_closeBtn_001.png", [this](Node*) { onQuit(); }, 0.7f);
+	moreMenu->addChild(closeBtn);
+	closeBtn->setPosition(moreMenu->convertToNodeSpace(Vec2(18.f, win.height - 18.f)));
+#endif
+
+	// the profile button (in the main menu at z 2), its name and the "view profile" hint, shown while an account is linked
+	const Vec2 profileAt(45.f, 105.f);
+	_profileBtn = frameButton("GJ_profileButton_001.png", [this](Node*) { onMyProfile(); });
+	mainMenu->addChild(_profileBtn, 2);
+	_profileBtn->setPosition(mainMenu->convertToNodeSpace(profileAt));
+
+	_profileLabel = Label::createWithBMFont(GameToolbox::getTextureString("goldFont.fnt"), " ");
+	addChild(_profileLabel, 2);
+	_profileLabel->setPosition(profileAt + Vec2(2.f, 36.f));
+	GameToolbox::limitLabelWidth(_profileLabel, 70.f, 0.7f, 0.f);
+
+	if (!gm->getGameVariable("0048") && gm->_openedGarage)
+	{
+		_viewProfileTxt = Sprite::createWithSpriteFrameName("GJ_viewProfileTxt_001.png");
+		addChild(_viewProfileTxt, 2);
+		_viewProfileTxt->setPosition(profileAt + Vec2(76.f, -1.f));
+	}
+	updateUserProfileButton();
+	s_current = this;
+	gm->m_menuLayer = this;
+
+	// the daily reward chest rides in the bottom menu, at the screen's right edge
+	MenuItemSpriteExtra* dailyBtn = frameButton("GJ_dailyRewardBtn_001.png", [](Node*) { RewardsPage::create()->show(); });
+	bottomMenu->addChild(dailyBtn);
+	dailyBtn->setPosition(bottomMenu->convertToNodeSpace(Vec2(win.width - 40.f, win.height * 0.5f + 20.f)));
+	dailyBtn->setSizeMult(1.5f);
+
+	// GD's CCMenuItemSpriteExtra scales the ITEM: these buttons get GD's semantics (MenuItemSpriteExtra::useGDItemScale)
+	for (Node* menu : {(Node*)mainMenu, (Node*)bottomMenu, (Node*)socialMenu, (Node*)moreMenu})
+		for (Node* child : menu->getChildren())
+			if (auto item = dynamic_cast<MenuItemSpriteExtra*>(child))
+				item->useGDItemScale();
+
+	// MenuLayer::keyDown (0x475550): Enter / Space = onPlay; keyBackClicked = onQuit
+	GameToolbox::onKeyDown(true, this, [this](EventKeyboard::KeyCode key, Event*)
+	{
+		if (key == EventKeyboard::KeyCode::KEY_SPACE || key == EventKeyboard::KeyCode::KEY_ENTER)
+			onPlay();
+		else if (key == EventKeyboard::KeyCode::KEY_ESCAPE)
+			onQuit();
+	});
+
+	// the menu is a MusicDownloadDelegate: a finished news download refreshes the badge; unless Offline it starts the news
+	// check and shows the badge
+	MusicDownloadManager::Listener news;
+	news.newsLoaded = [this] { updateNewsBadge(); };
+	MusicDownloadManager::getInstance()->addListener(this, std::move(news));
+	if (!offline)
+	{
+		MusicDownloadManager::getInstance()->checkNews();
+		updateNewsBadge();
+	}
+
+	return true;
+}

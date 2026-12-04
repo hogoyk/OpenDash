@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>frames</key>
+	<dict>
+		<key>fleym.nongd/JB_Edit.png</key>
+		<dict>
+			<key>aliases</key><array/>
+			<key>spriteOffset</key><string>{0,0}</string>
+			<key>spriteSize</key><string>{128,128}</string>
+			<key>spriteSourceSize</key><string>{128,128}</string>
+			<key>textureRect</key><string>{{2,2},{128,128}}</string>
+			<key>textureRotated</key><false/>
+		</dict>
+		<key>fleym.nongd/JB_ListLogo.png</key>
+		<dict>
+			<key>aliases</key><array/>
+			<key>spriteOffset</key><string>{0,0}</string>
+			<key>spriteSize</key><string>{1366,318}</string>
+			<key>spriteSourceSize</key><string>{1366,318}</string>
+			<key>textureRect</key><string>{{2,132},{1366,318}}</string>
+			<key>textureRotated</key><false/>
+		</dict>
+		<key>fleym.nongd/JB_PinDisc.png</key>
+		<dict>
+			<key>aliases</key><array/>
+			<key>spriteOffset</key><string>{0,0}</string>
+			<key>spriteSize</key><string>{150,151}</string>
+			<key>spriteSourceSize</key><string>{150,151}</string>
+			<key>textureRect</key><string>{{2,452},{150,151}}</string>
+			<key>textureRotated</key><false/>
+		</dict>
+		<key>fleym.nongd/JB_PinDiscGold.png</key>
+		<dict>
+			<key>aliases</key><array/>
+			<key>spriteOffset</key><string>{0,0}</string>
+			<key>spriteSize</key><string>{146,146}</string>
+			<key>spriteSourceSize</key><string>{146,146}</string>
+			<key>textureRect</key><string>{{2,605},{146,146}}</string>
+			<key>textureRotated</key><false/>
+		</dict>
+		<key>fleym.nongd/JB_PinDiscRays.png</key>
+		<dict>
+			<key>aliases</key><array/>
+			<key>spriteOffset</key><string>{0,0}</string>
+			<key>spriteSize</key><string>{180,180}</string>
+			<key>spriteSourceSize</key><string>{180,180}</string>
+			<key>textureRect</key><string>{{2,753},{180,180}}</string>
+			<key>textureRotated</key><false/>
+		</dict>
+	</dict>
+	<key>metadata</key>
+	<dict>
+		<key>format</key><integer>3</integer>
+		<key>pixelFormat</key><string>RGBA8888</string>
+		<key>premultiplyAlpha</key><false/>
+		<key>realTextureFileName</key><string>JukeboxSheet-uhd.png</string>
+		<key>size</key><string>{1370,935}</string>
+		<key>textureFileName</key><string>JukeboxSheet-uhd.png</string>
+	</dict>
+</dict>
+</plist>

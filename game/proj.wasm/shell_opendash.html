@@ -1,0 +1,838 @@
+<!doctype html>
+<html lang="en-us">
+  <head>
+    <meta charset="utf-8">
+    <!-- viewport-fit=cover: fullscreen on a phone draws behind the camera cutout like the app (Android shortEdges) -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+    <title>OpenDash</title>
+    <meta name="description" content="OpenDash is a fan-made, open-source client for Geometry Dash that runs in your browser on desktop and mobile. Not affiliated with RobTop Games.">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="OpenDash">
+    <meta property="og:title" content="OpenDash">
+    <meta property="og:description" content="OpenDash is a fan-made, open-source client for Geometry Dash that runs in your browser on desktop and mobile. Not affiliated with RobTop Games.">
+    <meta name="twitter:card" content="summary">
+    <!-- iPhone Safari cannot make a page fullscreen: added to the home screen, it opens without browser bars -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-fullscreen">
+    <meta name="theme-color" content="#000000">
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
+    <style>
+      html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000;
+                   overscroll-behavior: none; -webkit-user-select: none; user-select: none;
+                   -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+      /* the canvas fills the page; it must not have a border or padding (mouse coordinates) */
+      canvas#canvas { display: block; position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; border: 0; outline: none;
+                      background: #000; touch-action: none; }
+      #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                 color: #fff; font: 16px/1.4 system-ui, sans-serif; background: #000; z-index: 2; }
+      #bar { width: min(420px, 70vw); height: 10px; border-radius: 5px; background: #333; overflow: hidden; margin-top: 12px; }
+      #fill { width: 0%; height: 100%; background: #36c; transition: width 0.2s; }
+      #tap { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 3;
+             background: rgba(0, 0, 0, 0.85); color: #fff; font: bold 28px/1.4 system-ui, sans-serif; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+    <div id="tap">Tap to play</div>
+    <div id="loading"><div id="status">Downloading...</div><div id="bar"><div id="fill"></div></div></div>
+
+    <script type="text/javascript">
+      var statusElement = document.getElementById('status');
+      var fillElement = document.getElementById('fill');
+      var loadingElement = document.getElementById('loading');
+      // browser fullscreen (+ landscape where the browser allows locking it). Only works from a tap / click / key.
+      function odIsFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+      function odEnterFullscreen() {
+        var el = document.documentElement;
+        var req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (!req) return;
+        try {
+          var r = req.call(el, { navigationUI: 'hide' });
+          var lock = function() { try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function() {}); } catch (e) {} };
+          if (r && r.then) r.then(lock).catch(function() {}); else lock();
+        } catch (e) {}
+      }
+      function odExitFullscreen() {
+        var ex = document.exitFullscreen || document.webkitExitFullscreen;
+        if (ex && odIsFullscreen()) try { ex.call(document); } catch (e) {}
+      }
+      var odTouchDevice = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      var Module = {
+        odToggleFullscreen: function() { if (odIsFullscreen()) odExitFullscreen(); else odEnterFullscreen(); },
+        odIsFullscreen: odIsFullscreen,
+        preInit: [],
+        preRun: [],
+        postRun: [function() {
+          loadingElement.style.display = 'none';
+          // phones / tablets: one tap goes fullscreen (browsers allow it only from a gesture) and starts the audio
+          if (odTouchDevice && !odIsFullscreen() && (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)) {
+            var tap = document.getElementById('tap');
+            tap.style.display = 'flex';
+            tap.addEventListener('click', function() { odEnterFullscreen(); tap.style.display = 'none'; }, { once: true });
+          }
+          var canvas = document.getElementById('canvas');
+          canvas.focus();
+          // pixel-exact canvas: Emscripten's GLFW (libglfw.js updateCanvasDimensions) sizes the backing store
+          // floor(innerWidth x devicePixelRatio) but its CSS box innerWidth px, and innerWidth is rounded to whole CSS
+          // pixels - at 150% scaling a 2560 px screen is 1706.67 CSS px wide: 2560 canvas pixels in a 2560.5-device-pixel
+          // box, so the browser resampled every frame by a fraction of a pixel (soft text / UI, even fullscreen; moving
+          // gameplay hid it). Keep the CSS box at exactly canvas pixels / devicePixelRatio: one canvas pixel per screen pixel.
+          (function pixelSnap() {
+            var snap = function() {
+              var d = window.devicePixelRatio || 1;
+              var w = canvas.width / d, h = canvas.height / d;
+              // (compared as numbers: the style serializes the value rounded, a string compare would re-set it forever)
+              if (Math.abs((parseFloat(canvas.style.getPropertyValue('width')) || 0) - w) > 0.01) canvas.style.setProperty('width', w + 'px', 'important');
+              if (Math.abs((parseFloat(canvas.style.getPropertyValue('height')) || 0) - h) > 0.01) canvas.style.setProperty('height', h + 'px', 'important');
+            };
+            snap();
+            // (GLFW rewrites the size and style on every resize / fullscreen / ratio change: re-snap after it)
+            new MutationObserver(snap).observe(canvas, { attributes: true, attributeFilter: ['width', 'height', 'style'] });
+            window.addEventListener('resize', snap);
+          })();
+          // the game follows the browser window: scaled to fit (letterboxed) every frame while it changes, laid out again
+          // 150 ms after the last change (AppDelegate.cpp applicationScreenSizeChanged / opendash_web_resize)
+          var pending = 0;
+          // (not for the on-screen keyboard: a phone shrinks the window while a text field is focused - that rebuilt the
+          // menu and threw the player out of the text box; and not when the size is back to the one already laid out)
+          var applied = { w: window.innerWidth, h: window.innerHeight, d: window.devicePixelRatio || 1 };
+          var typing = function() {
+            var a = document.activeElement, proxy = Module['axmol_ime_proxy'];
+            return !!a && (a === proxy || a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable);
+          };
+          var onResize = function() {
+            clearTimeout(pending);
+            pending = setTimeout(function() {
+              var w = window.innerWidth, h = window.innerHeight, d = window.devicePixelRatio || 1;
+              if (typing()) return;
+              // (back at the laid-out size: only drop the live letterbox, AppDelegate.cpp applicationScreenSizeChanged)
+              if (w === applied.w && h === applied.h && d === applied.d) {
+                if (Module._opendash_web_resize_settled) Module._opendash_web_resize_settled();
+                return;
+              }
+              applied = { w: w, h: h, d: d };
+              if (Module._opendash_web_resize) Module._opendash_web_resize(w, h);
+            }, 150);
+          };
+          window.addEventListener('resize', onResize);
+          // a devicePixelRatio change alone (browser zoom, another monitor) fires no resize when the CSS size stays; and
+          // GLFW's own watcher is a one-shot media query for the ratio at startup, so after the first change the canvas
+          // kept its old pixel count and the browser stretched it (blurry). Re-armed for the current ratio every time.
+          (function watchRatio() {
+            if (!window.matchMedia) return;
+            var mq = window.matchMedia('(resolution: ' + (window.devicePixelRatio || 1) + 'dppx)');
+            var fire = function() { mq.removeEventListener('change', fire); onResize(); watchRatio(); };
+            mq.addEventListener('change', fire);
+          })();
+          // (and a cheap poll: not every browser / zoom path delivers that media-query change)
+          setInterval(function() { if ((window.devicePixelRatio || 1) !== applied.d) onResize(); }, 500);
+        }],
+        print: function(text) {
+          if (arguments.length > 1) text = Array.prototype.slice.call(arguments).join(' ');
+          console.log(text.replace(/\x1b\[(\d{2})?m/g, ''));
+        },
+        printErr: function(text) {
+          if (arguments.length > 1) text = Array.prototype.slice.call(arguments).join(' ');
+          console.error(text);
+        },
+        canvas: (function() {
+          var canvas = document.getElementById('canvas');
+          canvas.addEventListener('webglcontextlost', function(e) { Module.ccall('axmol_webglcontextlost'); alert('WebGL context lost. Please reload the page.'); e.preventDefault(); }, false);
+          canvas.addEventListener('webglcontextrestored', function(e) { Module.ccall('axmol_webglcontextrestored'); e.preventDefault(); }, false);
+          document.addEventListener('visibilitychange', function() { Module.ccall('axmol_hdoc_visibilitychange', document.hidden); });
+          // keyboard focus on any click (Space / W / arrows go to the game)
+          canvas.addEventListener('pointerdown', function() { canvas.focus(); });
+          return canvas;
+        })(),
+        setStatus: function(text) {
+          if (!text) return;
+          var m = text.match(/([^(]+)\((\d+(\.\d+)?)\/(\d+)\)/);
+          if (m) {
+            var done = parseFloat(m[2]), total = parseFloat(m[4]);
+            statusElement.textContent = 'Loading OpenDash... ' + Math.round(done / 1048576) + ' / ' + Math.round(total / 1048576) + ' MB';
+            fillElement.style.width = (total ? 100 * done / total : 0) + '%';
+          } else {
+            statusElement.textContent = text;
+          }
+        },
+        totalDependencies: 0,
+        monitorRunDependencies: function(left) {
+          this.totalDependencies = Math.max(this.totalDependencies, left);
+          if (!left) Module.setStatus('Starting...');
+        }
+      };
+      // the save folder -> IndexedDB, one sync at a time (each save file asked for its own; quitting a level wrote four
+      // at once): a request while one runs is folded into a single follow-up (GameToolbox/savefile.h)
+      Module.odSyncfs = (function() {
+        var busy = false, again = false, after = [];
+        function run() {
+          busy = true;
+          var cbs = after; after = [];
+          FS.syncfs(false, function(err) {
+            busy = false;
+            cbs.forEach(function(cb) { try { cb(err); } catch (e) {} });
+            if (again) { again = false; run(); }
+          });
+        }
+        // debounced: a level exit writes several save files in one frame (stats, levels); each used to start a full
+        // IDBFS sync right then, during the scene transition. Now one sync runs 300 ms after the last write.
+        var timer = null;
+        function flush() { if (timer) { clearTimeout(timer); timer = null; if (busy) again = true; else run(); } }
+        window.addEventListener('pagehide', flush);
+        document.addEventListener('visibilitychange', function() { if (document.hidden) flush(); });
+        return function(cb) {
+          if (cb) after.push(cb);
+          if (busy) { again = true; return; }
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(function() { timer = null; if (busy) { again = true; return; } run(); }, 300);
+        };
+      })();
+      // mobile browsers start audio suspended: resume OpenAL's audio context on the first touches / keys
+      (function() {
+        function unlock() {
+          try {
+            if (typeof AL !== 'undefined' && AL.contexts)
+              for (var id in AL.contexts) {
+                var c = AL.contexts[id];
+                if (c && c.audioCtx && c.audioCtx.state === 'suspended') c.audioCtx.resume();
+              }
+          } catch (e) {}
+        }
+        ['pointerdown', 'touchend', 'keydown'].forEach(function(ev) { document.addEventListener(ev, unlock, true); });
+      })();
+      Module.setStatus('Downloading...');
+      window.onerror = function(msg) {
+        loadingElement.style.display = 'flex';
+        statusElement.textContent = 'Error: ' + msg + ' (see the browser console)';
+      };
+      // Text boxes (GDTextInput.cpp webTextInit): while the hidden #od_text_proxy input has the focus, its keys belong
+      // to it. Registered before the game's GLFW window-capture key listeners (which preventDefault Backspace / Tab and
+      // send every key to the game), so stopImmediatePropagation keeps them from ever seeing these.
+      ['keydown', 'keypress', 'keyup'].forEach(function(type) {
+        window.addEventListener(type, function(e) {
+          if (!e.target || e.target.id !== 'od_text_proxy') return;
+          e.stopImmediatePropagation();
+          if (Module.odText) Module.odText.key(e);
+        }, true);
+      });
+    </script>
+    <script type="text/javascript">
+      Module.preRun.push(function() {
+        // WebGPU builds (tools/build_web_wgpu.sh): the device is made here, before main - WebGPU hands it out
+        // asynchronously, axmol's driver wants it synchronously (rhi/webgpu/DriverWGPU.cpp). WebGL 2 is the default
+        // (faster on every level measured: Chrome's per-frame WebGPU cost - writeBuffer, canvas
+        // present); ?gpu=webgpu asks for WebGPU, and no navigator.gpu / no adapter still falls back to WebGL 2.
+        try {
+          var want = new URLSearchParams(location.search).get('gpu') === 'webgpu';
+          // (for the Graphics info panel - VideoOptionsLayer: why WebGL was used, and the adapter's name)
+          Module.odWebGPUWhy = !want ? 'off (WebGL is the default; ?gpu=webgpu)' : !navigator.gpu ? 'not supported by this browser' : '';
+          if (want && navigator.gpu) {
+            addRunDependency('webgpu_device');
+            navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).then(function(adapter) {
+              if (!adapter) { Module.odWebGPUWhy = 'no adapter (GPU blocklisted / disabled)'; return null; }
+              var ai = adapter.info || {};
+              Module.odGpuAdapter = [ai.vendor, ai.architecture, ai.device, ai.description].filter(function(x) { return x; }).join(' ');
+              var lim = {};
+              ['maxTextureDimension2D', 'maxBufferSize', 'maxStorageBufferBindingSize'].forEach(function(k) { lim[k] = adapter.limits[k]; });
+              return adapter.requestDevice({ requiredLimits: lim });
+            }).then(function(device) {
+              if (device) {
+                device.addEventListener('uncapturederror', function(e) { console.error('WebGPU: ' + e.error.message); });
+                device.lost.then(function(info) { console.error('WebGPU device lost: ' + info.message); });
+                Module.preinitializedWebGPUDevice = device;
+              }
+              removeRunDependency('webgpu_device');
+            }, function(err) {
+              Module.odWebGPUWhy = 'device request failed: ' + err;
+              console.warn('WebGPU unavailable: ' + err);
+              removeRunDependency('webgpu_device');
+            });
+          }
+        } catch (err) {}
+      });
+      Module.preRun.push(function() {
+        // debug switches from the URL, like the desktop build's environment: ?env=OPENDASH_LEVEL=1,OPENDASH_X=y
+        try {
+          var e = new URLSearchParams(location.search).get('env');
+          if (e) e.split(',').forEach(function(kv) { var i = kv.indexOf('='); if (i > 0) ENV[kv.slice(0, i)] = kv.slice(i + 1); });
+        } catch (err) {}
+        // test switch: ?glattr=desynchronized:true,... - extra WebGL context attributes (Emscripten's GLFW passes only its own)
+        try {
+          var ga = new URLSearchParams(location.search).get('glattr');
+          if (ga) {
+            var extra = {};
+            ga.split(',').forEach(function(kv) { var i = kv.indexOf(':'); if (i > 0) { var v = kv.slice(i + 1); extra[kv.slice(0, i)] = v === 'true' ? true : v === 'false' ? false : v; } });
+            var gc = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function(t, a) { if (t === 'webgl2' || t === 'webgl') a = Object.assign({}, a || {}, extra); return gc.call(this, t, a); };
+          }
+        } catch (err) {}
+        // benchmarks (tools/web_bench.py): ?bench=<id>,<id>... fetches bench/<id>-solution.txt and bench/<id>-raw.txt (if the
+        // server has it) into /bench before the game starts - the replay harness reads them (OPENDASH_REPLAY_DIR=/bench)
+        try {
+          var b = new URLSearchParams(location.search).get('bench');
+          if (b) {
+            addRunDependency('bench_files');
+            FS.mkdir('/bench');
+            var jobs = [];
+            b.split(',').forEach(function(id) {
+              ['-solution.txt', '-raw.txt'].forEach(function(suf) {
+                jobs.push(fetch('bench/' + id + suf).then(function(r) { return r.ok ? r.arrayBuffer() : null; }).then(function(buf) {
+                  if (buf) FS.writeFile('/bench/' + id + suf, new Uint8Array(buf));
+                }));
+              });
+            });
+            Promise.all(jobs).then(function() { removeRunDependency('bench_files'); }, function() { removeRunDependency('bench_files'); });
+          }
+        } catch (err) {}
+        // saves live in IndexedDB (axmol's persistent writable path)
+        addRunDependency('sync_writable_path');
+        FS.mkdir('/axmolPersistPath');
+        FS.mount(IDBFS, {}, '/axmolPersistPath');
+        FS.syncfs(true, function(err) {
+          if (err) throw err;
+          removeRunDependency('sync_writable_path');
+        });
+        // axmol: output as-is to the console without splitting by \n
+        TTY.stream_ops.write = function(stream, buffer, offset, length, pos) {
+          var tty = stream.tty;
+          if (!tty || !tty.ops.put_char) throw new FS.ErrnoError(60);
+          try {
+            for (var i = 0; i < length; i++) {
+              var val = buffer[offset + i];
+              if (val !== null && val != 0) tty.output.push(val);
+            }
+          } catch (e) {
+            throw new FS.ErrnoError(29);
+          }
+          out(UTF8ArrayToString(tty.output, 0));
+          tty.output = [];
+          if (length) stream.node.timestamp = Date.now();
+          return i;
+        };
+      });
+    </script>
+    <!-- optional (tools/upload_cdn.py writes it): the *.data bundles on a CDN. Absent -> everything from this server -->
+    <script src="cdn.js"></script>
+    <script type="text/javascript">
+      // asset bundles from the CDN (cdn.js: window.ODCDN = {base, files: {name: hashed name}}). ?cdn=0 turns it off, and a
+      // CDN miss / outage falls back to this server's own copy (fetch is wrapped for the bundle URLs only)
+      // c.local = {name: name?v=<content hash>} for the bundles served by this server (a rebuild never meets a cached
+      // old bundle)
+      // Every content-hashed download (name?v=<hash> here, name.<hash>.ext on the CDN: the asset packs, the wasm, the pack
+      // metadata) is also kept in the browser's Cache Storage: a hashed URL never changes, so the next visit reads it from
+      // disk instead of downloading it (the HTTP cache drops 100+ MB files). A new build = new hashes = a download of only
+      // the changed files; the older copy of each file is deleted then. ?nocache=1 bypasses the store.
+      (function() {
+        var c = window.ODCDN || {}, local = c.local || {}, files = (c.base && c.files) || {};
+        var nocache = false;
+        try {
+          var qs = new URLSearchParams(location.search);
+          if (qs.get('cdn') === '0') files = {};
+          nocache = qs.get('nocache') === '1';
+        } catch (e) {}
+        var back = {};
+        for (var k in files) back[c.base + files[k]] = local[k] || k;
+        Module.locateFile = function(path, dir) { return files[path] ? c.base + files[path] : dir + (local[path] || path); };
+        var f = window.fetch.bind(window);
+        var store = null;
+        try { if (window.caches && !nocache) store = caches.open('opendash-files'); } catch (e) {}
+        try { if (store && navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+        // older builds kept pack_core in emscripten's IndexedDB preload cache: now a stale duplicate
+        try { if (store && window.indexedDB) indexedDB.deleteDatabase('EM_PRELOAD_CACHE'); } catch (e) {}
+        // the file a versioned URL holds (one cached copy per file), or null for anything unversioned (pages, proxy calls)
+        function fileOf(url) {
+          try {
+            var a = new URL(url, location.href), name = a.pathname.split('/').pop();
+            if (a.origin === location.origin && a.searchParams.get('v')) return name;
+            if (c.base && a.href.indexOf(c.base) === 0 && /\.[0-9a-f]{12}\.[^.\/]+$/.test(name)) return name.replace(/\.[0-9a-f]{12}(\.[^.\/]+)$/, '$1');
+          } catch (e) {}
+          return null;
+        }
+        function cached(url, net) {
+          var file = url && fileOf(url);
+          if (!store || !file) return net();
+          var key = new URL(url, location.href).href;
+          return store.then(function(cache) {
+            return cache.match(key).then(function(hit) {
+              if (hit) return hit;
+              return net().then(function(r) {
+                if (r && r.status === 200) {
+                  cache.put(key, r.clone()).then(function() {
+                    return cache.keys().then(function(keys) {
+                      keys.forEach(function(q) { if (q.url !== key && fileOf(q.url) === file) cache.delete(q); });
+                    });
+                  }).catch(function() {});   // (quota: just not kept)
+                }
+                return r;
+              });
+            });
+          }, function() { return net(); });
+        }
+        window.fetch = function(u, o) {
+          var url = typeof u === 'string' ? u : u && u.url;
+          var fallback = back[url];   // a CDN miss / outage: this server's own copy
+          return cached(url, function() {
+            if (!fallback) return f(u, o);
+            return f(u, o).then(function(r) { return r.ok ? r : f(fallback, o); }, function() { return f(fallback, o); });
+          });
+        };
+        // for the asset store below
+        Module.odNet = {
+          fetch: f,   // (the plain one: a byte range is not a file for the store above)
+          store: store,
+          fileOf: fileOf,
+          urls: function(name) { return (files[name] ? [c.base + files[name]] : []).concat([local[name] || name]); },
+          known: function(name) { return !!(local[name] || files[name]); }
+        };
+      })();
+    </script>
+    <script type="text/javascript">
+      // The asset store (tools/make_web_packs.py). Only the boot files of the quality picked in Graphics (VideoOptionsLayer.cpp
+      // stores it and reloads; 1 low, 2 medium, 3 high) are downloaded before the game starts. Every other file is still in
+      // the file system, with its real size, and is fetched by byte range when something first reads it: the game's C++
+      // code, the audio threads and the mods see plain files. That read is a synchronous request (the C++ caller is waiting),
+      // so what can be known ahead is fetched in the background first (Module.odPrefetch: a level's song, GameToolbox).
+      // The boot blobs are kept in Cache Storage, and so is every range fetched later (kept copies, below): a later visit
+      // reads them from disk. Opening / loading a level fetches the small files playing reads mid-attempt (a portal's or a
+      // coin's particles and sound, the end screen...) ahead: Module.odPrefetchLevel.
+      // ?lazy=0 = everything is downloaded first. ?odtrace=1 lists each file
+      // as it is first read, in Module.odAssets.reads (tools/web_boot_trace.py makes tools/web_boot_files.txt from that).
+      (function() {
+        // default: Low on phones / tablets (half the download, and far less memory). Elsewhere by the screen, like GD's
+        // Auto: the -hd sheets are drawn for a 640 px tall screen, so a taller canvas (window height x devicePixelRatio)
+        // stretched them (blurry buttons / text at 1080p) - High (-uhd, 1280 px) above 720 physical pixels.
+        var mobile = window.matchMedia && window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-hover: hover)').matches;
+        var physH = (window.innerHeight || 720) * (window.devicePixelRatio || 1);
+        var q = mobile ? 1 : (physH > 720 ? 3 : 2);
+        var qs = new URLSearchParams(location.search);
+        try { q = parseInt(localStorage.getItem('opendash_quality') || String(q), 10) || q; } catch (e) {}
+        var qp = qs.get('quality');
+        if (qp) q = parseInt(qp, 10) || q;   // ?quality=1|2|3
+        if (q < 1 || q > 3) q = 2;
+        Module.odQuality = q;
+
+        var net = Module.odNet, eager = qs.get('lazy') === '0';
+        var stats = Module.odAssets = { sync: 0, syncBytes: 0, syncMs: 0, prefetched: 0, warmed: 0, kept: 0, restored: 0, restoreMs: -1, level: 0, reads: qs.get('odtrace') ? [] : null };
+        var idx = null, nodes = {}, blobData = {};
+
+        // raw deflate (the files make_web_packs.py stored compressed), table driven
+        function inflate(src, size) {
+          var out = new Uint8Array(size), ip = 0, op = 0, bit = 0, cnt = 0;
+          function need(n) { while (cnt < n) { bit |= src[ip++] << cnt; cnt += 8; } }
+          function bits(n) { if (!n) return 0; need(n); var v = bit & ((1 << n) - 1); bit >>>= n; cnt -= n; return v; }
+          function table(lens, n) {
+            var max = 0, count = new Int32Array(16), next = new Int32Array(16), i;
+            for (i = 0; i < n; i++) { count[lens[i]]++; if (lens[i] > max) max = lens[i]; }
+            count[0] = 0;
+            for (i = 1, next[1] = 0; i < 15; i++) next[i + 1] = (next[i] + count[i]) << 1;
+            var t = new Int32Array(1 << max);
+            for (i = 0; i < n; i++) {
+              var l = lens[i];
+              if (!l) continue;
+              var c = next[l]++, r = 0, j;
+              for (j = 0; j < l; j++) { r = (r << 1) | (c & 1); c >>= 1; }
+              for (j = r; j < (1 << max); j += 1 << l) t[j] = (i << 4) | l;
+            }
+            return { t: t, m: max, mask: (1 << max) - 1 };
+          }
+          function sym(h) {
+            while (cnt < h.m && ip < src.length) { bit |= src[ip++] << cnt; cnt += 8; }
+            var e = h.t[bit & h.mask], l = e & 15;
+            if (!l) throw new Error('inflate: bad code');
+            bit >>>= l; cnt -= l;
+            return e >> 4;
+          }
+          var LB = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258],
+              LE = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0],
+              DB = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577],
+              DE = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13],
+              ORD = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
+          var fixedL = null, fixedD = null, last;
+          do {
+            last = bits(1);
+            var type = bits(2), hl, hd;
+            if (type === 0) {
+              ip -= cnt >> 3; bit = 0; cnt = 0;
+              var len = src[ip] | (src[ip + 1] << 8);
+              ip += 4;
+              out.set(src.subarray(ip, ip + len), op);
+              ip += len; op += len;
+              continue;
+            }
+            if (type === 1) {
+              if (!fixedL) {
+                var fl = new Uint8Array(288), fd = new Uint8Array(30).fill(5);
+                fl.fill(8, 0, 144); fl.fill(9, 144, 256); fl.fill(7, 256, 280); fl.fill(8, 280, 288);
+                fixedL = table(fl, 288); fixedD = table(fd, 30);
+              }
+              hl = fixedL; hd = fixedD;
+            } else if (type === 2) {
+              var nl = bits(5) + 257, nd = bits(5) + 1, nc = bits(4) + 4, cl = new Uint8Array(19), i;
+              for (i = 0; i < nc; i++) cl[ORD[i]] = bits(3);
+              var hc = table(cl, 19), lens = new Uint8Array(nl + nd);
+              for (i = 0; i < nl + nd; ) {
+                var v = sym(hc);
+                if (v < 16) lens[i++] = v;
+                else {
+                  var prev = 0, rep;
+                  if (v === 16) { prev = lens[i - 1]; rep = 3 + bits(2); }
+                  else rep = v === 17 ? 3 + bits(3) : 11 + bits(7);
+                  while (rep--) lens[i++] = prev;
+                }
+              }
+              hl = table(lens.subarray(0, nl), nl); hd = table(lens.subarray(nl), nd);
+            } else throw new Error('inflate: bad block');
+            for (;;) {
+              var s = sym(hl);
+              if (s < 256) { out[op++] = s; continue; }
+              if (s === 256) break;
+              s -= 257;
+              var n = LB[s] + bits(LE[s]), ds = sym(hd), d = DB[ds] + bits(DE[ds]);
+              // (the copy overlaps on purpose: distance < length repeats the bytes just written)
+              for (var k = op - d, end = op + n; op < end; ) out[op++] = out[k++];
+            }
+          } while (!last);
+          return out;
+        }
+        Module.odInflate = inflate;
+
+        function wait(ms) { return new Promise(function(r) { setTimeout(r, ms); }); }
+
+        // ---- kept copies: every byte range read from a lazy blob (a synchronous read, a prefetch, the icons, a level's
+        // files) is also stored in Cache Storage as /odfile/<versioned blob>/<start>-<length>. At boot every kept range of
+        // this build's blobs (but the big ones: songs, read again from there when asked) is put back into the files before
+        // anything asks for them, so a later visit reads them from disk; a range of an older version of a blob is deleted.
+        var KEEP = '/odfile/', KEEP_BOOT_MAX = 2097152, byBlob = null, restored = Promise.resolve();
+        function blobVer(b) { var v = net.urls(idx.blobs[b][0]).pop(); return /[?&]v=/.test(v) ? v : null; }
+        function keepKey(b, start, len) {
+          var v = net.store && blobVer(b);
+          return v ? location.origin + KEEP + encodeURIComponent(v) + '/' + start + '-' + len : null;
+        }
+        function keep(b, start, bytes) {
+          var k = keepKey(b, start, bytes.length);
+          if (!k) return;
+          stats.kept++;
+          net.store.then(function(c) { return c.put(k, new Response(bytes)); }).catch(function() {});   // (quota: just not kept)
+        }
+        // the bytes of [start, start + bytes.length) of blob b given to every file that lies inside and has none yet
+        function spread(b, start, bytes) {
+          var list = byBlob && byBlob[b];
+          if (!list) return 0;
+          var lo = 0, hi = list.length, end = start + bytes.length, n = 0;
+          while (lo < hi) { var m = (lo + hi) >> 1; if (list[m][2] < start) lo = m + 1; else hi = m; }
+          for (var i = lo; i < list.length && list[i][2] + list[i][3] <= end; i++) {
+            var node = nodes[list[i][0]];
+            if (node && node.odEnt && !node.odComp) { node.odComp = bytes.subarray(list[i][2] - start, list[i][2] - start + list[i][3]); n++; }
+          }
+          return n;
+        }
+        // a range: the kept copy, else the network (and kept)
+        function getRange(b, start, len, low) {
+          var k = keepKey(b, start, len);
+          function fromNet() { return fetchRange(b, start, len, low).then(function(x) { keep(b, start, x); return x; }); }
+          if (!k) return fromNet();
+          return net.store.then(function(c) { return c.match(k); }).then(function(hit) { return hit ? hit.arrayBuffer() : null; })
+            .then(function(buf) { return buf && buf.byteLength === len ? new Uint8Array(buf) : fromNet(); }, fromNet);
+        }
+        function restore() {
+          if (!net.store) return Promise.resolve();
+          var t0 = performance.now(), cur = {};
+          idx.blobs.forEach(function(x, b) { var v = blobVer(b); if (v) cur[encodeURIComponent(v)] = b; });
+          return net.store.then(function(c) {
+            return c.keys().then(function(keys) {
+              var jobs = [];
+              keys.forEach(function(r) {
+                var u = new URL(r.url);
+                if (u.origin !== location.origin || u.pathname.indexOf(KEEP) !== 0) return;
+                var parts = u.pathname.slice(KEEP.length).split('/'), m = /^(\d+)-(\d+)$/.exec(parts[1] || '');
+                var ver = '';
+                try { ver = decodeURIComponent(parts[0]); } catch (e) {}
+                var name = ver.split('?')[0];
+                if (!m || !name || net.urls(name).pop() !== ver) { c.delete(r).catch(function() {}); return; }   // older build
+                var b = cur[parts[0]], len = +m[2];
+                if (b === undefined || len > KEEP_BOOT_MAX) return;   // (another quality's blob: kept for that quality)
+                jobs.push([b, +m[1], len, r]);
+              });
+              function next() {
+                var j = jobs.shift();
+                if (!j) return Promise.resolve();
+                return c.match(j[3]).then(function(hit) { return hit ? hit.arrayBuffer() : null; }).then(function(buf) {
+                  if (buf && buf.byteLength === j[2]) stats.restored += spread(j[0], j[1], new Uint8Array(buf));
+                }).catch(function() {}).then(next);
+              }
+              return Promise.all([next(), next(), next(), next(), next(), next(), next(), next()]);
+            });
+          }).catch(function() {}).then(function() { stats.restoreMs = Math.round(performance.now() - t0); });
+        }
+
+        // a whole blob: Cache Storage, else the network - a dropped connection continues where it stopped (with Range),
+        // and after two failures in a row goes to the next URL (CDN -> this server). onBytes(delta) drives the progress bar.
+        function getBlob(name, size, onBytes) {
+          if (!size) return Promise.resolve(new Uint8Array(0));
+          var urls = net.urls(name), key = new URL(urls[0], location.href).href;
+          function fromNet() {
+            var out = new Uint8Array(size), got = 0, u = 0, fails = 0;
+            function again(err) {
+              if (++fails > 8) throw err;
+              if (fails % 2 === 0 && u + 1 < urls.length) u++;
+              return wait(500 * fails).then(step);
+            }
+            function step() {
+              if (got >= size) return out;
+              return net.fetch(urls[u], got ? { headers: { Range: 'bytes=' + got + '-' } } : undefined).then(function(r) {
+                if (!r.ok) throw new Error(name + ': HTTP ' + r.status);
+                if (got && r.status !== 206) { onBytes(-got); got = 0; }
+                var rd = r.body.getReader();
+                return (function pump() {
+                  return rd.read().then(function(d) {
+                    if (d.done) {
+                      if (got < size) throw new Error(name + ': connection closed at ' + got + ' of ' + size);
+                      return out;
+                    }
+                    if (got + d.value.length > size) throw new Error(name + ': larger than the index says');
+                    out.set(d.value, got);
+                    got += d.value.length;
+                    fails = 0;
+                    onBytes(d.value.length);
+                    return pump();
+                  });
+                })();
+              }).catch(again);
+            }
+            return step();
+          }
+          if (!net.store) return fromNet();
+          return net.store.then(function(cache) {
+            return cache.match(key).then(function(hit) { return hit ? hit.arrayBuffer() : null; }).then(function(buf) {
+              if (buf && buf.byteLength === size) { onBytes(size); return new Uint8Array(buf); }
+              return fromNet().then(function(out) {
+                cache.put(key, new Response(out)).catch(function() {});   // (quota: just not kept)
+                return out;
+              });
+            });
+          }, fromNet);
+        }
+
+        // copies left from older builds (the 270 MB all-at-once packs among them)
+        function dropStale() {
+          if (!net.store) return;
+          net.store.then(function(cache) {
+            return cache.keys().then(function(keys) {
+              keys.forEach(function(k) { var f = net.fileOf(k.url); if (f && !net.known(f)) cache.delete(k); });
+            });
+          }).catch(function() {});
+        }
+
+        var index = 'pack_index_' + q + '.json';
+        var ready = fetch(net.urls(index).pop()).then(function(r) {
+          if (!r.ok) throw new Error(index + ': HTTP ' + r.status);
+          return r.json();
+        }).then(function(doc) {
+          idx = doc;
+          var want = eager ? doc.blobs.map(function(b, i) { return i; }) : doc.boot, total = 0, done = 0;
+          want.forEach(function(i) { total += doc.blobs[i][1]; });
+          var bar = function(n) { done += n; Module.setStatus('Downloading (' + done + '/' + total + ')'); };
+          return Promise.all(want.map(function(i) {
+            return getBlob(doc.blobs[i][0], doc.blobs[i][1], bar).then(function(b) { blobData[i] = b; });
+          }));
+        });
+        ready.catch(function(e) { window.onerror('Download failed: ' + e); });
+
+        // the synchronous read: the bytes of one file, with the same CDN -> own server order as getBlob. A sheet's .png
+        // and .plist sit side by side in a blob and are always read together: the one request brings both.
+        function readSync(node) {
+          var e = node.odEnt, t0 = performance.now(), urls = net.urls(idx.blobs[e[1]][0]);
+          var stem = function(x) { return x[0].slice(0, x[0].lastIndexOf('.')); }, first = e, last = e;
+          var after = idx.files[node.odI + 1], before = idx.files[node.odI - 1];
+          var twin = function(a, b) { return a && b && a[1] === b[1] && a[2] + a[3] === b[2] && stem(a) === stem(b); };
+          if (twin(e, after)) last = after; else if (twin(before, e)) first = before;
+          var other = first === e ? last : first, length = last[2] + last[3] - first[2];
+          for (var attempt = 0; attempt < 3; attempt++) {
+            for (var u = 0; u < urls.length; u++) {
+              try {
+                var x = new XMLHttpRequest();
+                x.open('GET', urls[u], false);
+                x.overrideMimeType('text/plain; charset=x-user-defined');   // (a synchronous request cannot ask for an arraybuffer)
+                x.setRequestHeader('Range', 'bytes=' + first[2] + '-' + (first[2] + length - 1));
+                x.send();
+                if (x.status !== 206 && x.status !== 200) continue;
+                var s = x.responseText, from = x.status === 200 ? first[2] : 0;   // (200: a server without ranges sent the blob)
+                if (s.length < from + length) continue;
+                var out = new Uint8Array(length);
+                for (var i = 0; i < length; i++) out[i] = s.charCodeAt(from + i);
+                stats.sync++; stats.syncBytes += length; stats.syncMs += performance.now() - t0;
+                if (stats.reads) console.log('[assets] waited ' + Math.round(performance.now() - t0) + ' ms for ' + e[0]);
+                keep(e[1], first[2], out);
+                if (other !== e) {
+                  var n = nodes[other[0]];
+                  if (n && n.odEnt && !n.odComp) n.odComp = out.subarray(other[2] - first[2], other[2] - first[2] + other[3]);
+                }
+                return out.subarray(e[2] - first[2], e[2] - first[2] + e[3]);
+              } catch (err) {}
+            }
+          }
+          console.error('[assets] could not read ' + e[0]);
+          throw new FS.ErrnoError(29);   // EIO
+        }
+
+        // a file's real bytes in place, once: MEMFS works on node.contents from here on
+        function ensure(node) {
+          var e = node.odEnt;
+          if (!e) return;
+          var c = node.odComp || readSync(node);
+          node.odEnt = node.odComp = null;
+          node.contents = e[3] === e[4] ? c : inflate(c, e[4]);
+          if (stats.reads) stats.reads.push(e[0]);
+        }
+
+        // ---- the file system: every file of the index as a MEMFS file whose bytes come when first needed ----
+        function makeFiles() {
+          var dirs = {}, ops = null, nops = null;
+          idx.files.forEach(function(e, i) {
+            var p = e[0], cut = p.lastIndexOf('/'), dir = cut < 0 ? '' : p.slice(0, cut);
+            if (dirs[dir] === undefined) dirs[dir] = dir ? FS.createPath('/', dir, true, true) : '/';
+            var node = FS.createFile(dirs[dir], p.slice(cut + 1), {}, true, true);
+            if (!ops) {
+              var so = node.stream_ops, no = node.node_ops;
+              ops = Object.assign({}, so); nops = Object.assign({}, no);
+              ops.read = function(st, b, o, l, pos) { ensure(st.node); return so.read(st, b, o, l, pos); };
+              ops.write = function(st, b, o, l, pos, own) { ensure(st.node); return so.write(st, b, o, l, pos, own); };
+              ops.mmap = function(st, l, pos, prot, fl) { ensure(st.node); return so.mmap(st, l, pos, prot, fl); };
+              nops.setattr = function(n, a) { if (a.size !== undefined) ensure(n); return no.setattr(n, a); };
+            }
+            node.stream_ops = ops; node.node_ops = nops;
+            node.contents = null;
+            node.usedBytes = e[4];   // (fstat, seek to end: the size is known without the bytes)
+            node.odEnt = e; node.odI = i;
+            var b = blobData[e[1]];
+            node.odComp = b ? b.subarray(e[2], e[2] + e[3]) : null;
+            nodes[p] = node;
+          });
+          byBlob = {};
+          idx.files.forEach(function(e) { if (!blobData[e[1]]) (byBlob[e[1]] = byBlob[e[1]] || []).push(e); });
+          for (var b in byBlob) byBlob[b].sort(function(x, y) { return x[2] - y[2]; });
+          dropStale();
+          if (!eager) restored = restore();
+        }
+        Module.preRun.push(function() {
+          addRunDependency('od_assets');
+          ready.then(function() { makeFiles(); removeRunDependency('od_assets'); });
+        });
+
+        // ---- background fetches: the newest request first, three at a time ----
+        var queue = [], active = 0;
+        function fetchRange(blob, offset, length, low) {
+          var urls = net.urls(idx.blobs[blob][0]);
+          var opt = { headers: { Range: 'bytes=' + offset + '-' + (offset + length - 1) } };
+          if (low) opt.priority = 'low';
+          function from(u) {
+            return net.fetch(urls[u], opt).then(function(r) {
+              if (r.status !== 206) throw new Error('no range');
+              return r.arrayBuffer();
+            }).then(function(b) {
+              if (b.byteLength !== length) throw new Error('short range');
+              return new Uint8Array(b);
+            }).catch(function(err) { if (u + 1 < urls.length) return from(u + 1); throw err; });
+          }
+          return from(0);
+        }
+        function fetchInto(node) {
+          var e = node.odEnt;
+          return getRange(e[1], e[2], e[3]).then(function(b) {
+            if (node.odEnt) { node.odComp = b; stats.prefetched++; }
+          });
+        }
+        function pump() {
+          while (active < 3 && queue.length) {
+            var node = queue.shift();
+            if (!node.odEnt || node.odComp) continue;
+            active++;
+            fetchInto(node).catch(function() {}).then(function() { active--; pump(); });   // (failed: a read fetches it)
+          }
+        }
+        // The icons of this quality: the menu's background brings on random ones all the time and the icon kit shows pages
+        // of them, a wait each. They follow the boot files in the background, up to 1 MB a request, only while nothing
+        // above is going on; a fresh visit gets them from the HTTP cache.
+        function warmIcons() {
+          var re = q === 3 ? /^icons\/.*-uhd\./ : q === 2 ? /^icons\/.*-hd\./ : /^icons\/[^-]*\./;
+          var list = idx.files.filter(function(e) { return re.test(e[0]); });
+          list.sort(function(a, b) { return a[1] - b[1] || a[2] - b[2]; });
+          var chunks = [], cur = null;
+          list.forEach(function(e) {
+            if (!cur || cur.blob !== e[1] || cur.end !== e[2] || cur.end - cur.start + e[3] > 1048576) {
+              chunks.push(cur = { blob: e[1], start: e[2], end: e[2], files: [] });
+            }
+            cur.files.push(e);
+            cur.end += e[3];
+          });
+          (function next() {
+            if (!chunks.length) return;
+            if (active || queue.length) { setTimeout(next, 500); return; }
+            var c = chunks.shift(), left = c.files.filter(function(e) { var n = nodes[e[0]]; return n.odEnt && !n.odComp; });
+            if (!left.length) { next(); return; }
+            getRange(c.blob, c.start, c.end - c.start, true).then(function(b) {
+              stats.warmed += spread(c.blob, c.start, b);
+            }).catch(function() {}).then(next);
+          })();
+        }
+        Module.postRun.push(function() { if (!eager) restored.then(warmIcons); });
+
+        // ---- a level's files: what playing reads the first time a portal, an orb, a coin, a key, a death or the end
+        // screen needs it - the particle plists, the sound effects, the fonts and the streak / ship fire textures at the root,
+        // in the best quality there is of each (2.4 MB of 4 MB at High is the sounds). Fetched when a level is opened and
+        // again when one loads (GameToolbox::webPrefetchLevel: only what is still missing), before the icons, kept copies
+        // like any other range.
+        var levelSet = null;
+        function levelFiles() {
+          if (levelSet) return levelSet;
+          var order = q === 3 ? ['-uhd', '-hd', ''] : q === 2 ? ['-hd', ''] : [''], best = {};
+          idx.files.forEach(function(e) {
+            var p = e[0];
+            if (p.indexOf('/') >= 0 || !/\.(plist|ogg|fnt)$|^(streak|shipfire|fireBoost|gravityLine)/.test(p)) return;
+            var dot = p.lastIndexOf('.'), base = p.slice(0, dot), m = /-(uhd|hd)$/.exec(base), suf = m ? '-' + m[1] : '';
+            var rank = order.indexOf(suf), key = (m ? base.slice(0, -suf.length) : base) + p.slice(dot);
+            if (rank < 0) return;
+            if (!best[key] || rank < best[key][0]) best[key] = [rank, e];
+          });
+          levelSet = Object.keys(best).map(function(k) { return best[k][1]; });
+          levelSet.sort(function(a, b) { return a[1] - b[1] || a[2] - b[2]; });
+          return levelSet;
+        }
+        Module.odPrefetchLevel = function() {
+          if (eager || !byBlob) return;
+          restored.then(function() {
+            var chunks = [], cur = null;
+            levelFiles().forEach(function(e) {
+              var n = nodes[e[0]];
+              if (!n || !n.odEnt || n.odComp || blobData[e[1]]) return;
+              // (neighbours share a request: a gap of up to 16 KB is fetched with them, up to 1 MB a request)
+              if (!cur || cur.blob !== e[1] || e[2] - cur.end > 16384 || e[2] + e[3] - cur.start > 1048576) {
+                chunks.push(cur = { blob: e[1], start: e[2], end: e[2] });
+              }
+              cur.end = e[2] + e[3];
+            });
+            function next() {
+              var c = chunks.shift();
+              if (!c) return;
+              active++;
+              getRange(c.blob, c.start, c.end - c.start).then(function(b) { stats.level += spread(c.blob, c.start, b); })
+                .catch(function() {}).then(function() { active--; next(); pump(); });   // (failed: a read fetches it)
+            }
+            next(); next(); next();
+          });
+        };
+        Module.odPrefetch = function(path) {
+          var node = nodes[path.replace(/^\/+/, '')];
+          if (!node || !node.odEnt || node.odComp || queue.indexOf(node) >= 0) return;
+          queue.unshift(node);
+          restored.then(pump);
+        };
+      })();
+    </script>
+    {{{ SCRIPT }}}
+  </body>
+</html>

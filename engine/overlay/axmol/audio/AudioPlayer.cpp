@@ -1,0 +1,798 @@
+/****************************************************************************
+ Copyright (c) 2014-2016 Chukong Technologies Inc.
+ Copyright (c) 2017-2018 Xiamen Yaji Software Co., Ltd.
+ Copyright (c) 2019-present Axmol Engine contributors (see AUTHORS.md).
+
+ https://axmol.dev/
+
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+
+ The above copyright notice and this permission notice shall be included in
+ all copies or substantial portions of the Software.
+
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ THE SOFTWARE.
+ ****************************************************************************/
+
+#include "axmol/audio/AudioPlayer.h"
+#include "axmol/audio/AudioCache.h"
+#include "axmol/audio/AudioDecoder.h"
+#include "axmol/audio/AudioDecoderManager.h"
+#include <vector>
+#include "axmol/platform/FileUtils.h"
+
+#if AX_USE_ALSOFT
+#    include "axmol/audio/AudioEffectsExtension.h"
+#endif
+
+#include "yasio/thread_name.hpp"
+
+#if AX_TARGET_PLATFORM == AX_PLATFORM_IOS && !AX_USE_ALSOFT
+extern bool __axmolAudioSessionInterrupted;
+#endif
+
+namespace ax
+{
+
+namespace
+{
+unsigned int __playerIdIndex = 0;
+}
+
+AudioPlayer::AudioPlayer()
+    : _id(++__playerIdIndex)
+#if defined(__APPLE__)
+    , _needWakeupRotateThread(false)
+#endif
+{}
+
+AudioPlayer::~AudioPlayer()
+{
+    AXLOGV("~AudioPlayer() ({}), id={}", fmt::ptr(this), _id);
+    stop();
+
+    if (_streamingSource)
+    {
+        alDeleteBuffers(QUEUEBUFFER_NUM, _bufferIds);
+    }
+}
+
+void AudioPlayer::stop()
+{
+    std::unique_lock<std::mutex> lck(_play2dMutex);
+    if (_stopping)
+        return;
+
+    AXLOGV("AudioPlayer::stop begin, id={}", _id);
+
+    _stopping = true;
+
+    do
+    {
+        if (_audioCache != nullptr)
+        {
+            if (_audioCache->_state == AudioCache::State::INITIAL)
+            {
+                AXLOGV("AudioPlayer::stop, id={}, cache isn't ready!", _id);
+                break;
+            }
+
+            while (!_audioCache->_isLoadingFinished)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        }
+
+        if (_streamingSource)
+        {
+            if (_rotateBufferThread != nullptr)
+            {
+                while (!_isRotateThreadExited)
+                {
+                    _sleepCondition.notify_one();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                }
+
+                if (_rotateBufferThread->joinable())
+                {
+                    _rotateBufferThread->join();
+                }
+
+                delete _rotateBufferThread;
+                _rotateBufferThread = nullptr;
+                AXLOGV("{}", "rotateBufferThread exited!");
+
+#if AX_TARGET_PLATFORM == AX_PLATFORM_IOS && !AX_USE_ALSOFT
+                // some specific OpenAL implement defects existed on iOS platform
+                // refer to: https://github.com/cocos2d/cocos2d-x/issues/18597
+                static constexpr int WAIT_TIMEOUT_MS = 200;
+                ALint sourceState                    = AL_STOPPED;
+                ALint bufferProcessed                = 0;
+                int waitMs                           = 0;
+                alGetSourcei(_alSource, AL_SOURCE_STATE, &sourceState);
+                if (sourceState == AL_PLAYING)
+                {
+                    alGetSourcei(_alSource, AL_BUFFERS_PROCESSED, &bufferProcessed);
+                    bool waitAborted = false;
+                    while (bufferProcessed < QUEUEBUFFER_NUM)
+                    {
+                        if (__axmolAudioSessionInterrupted)
+                        {
+                            waitAborted = true;
+                            AXLOGD("Audio stop: interrupted, skip wait");
+                            break;
+                        }
+                        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                        waitMs += 2;
+                        if (waitMs > WAIT_TIMEOUT_MS)
+                        {
+                            waitAborted = true;
+                            AXLOGD("Audio stop: timeout, skip wait");
+                            break;
+                        }
+                        alGetSourcei(_alSource, AL_BUFFERS_PROCESSED, &bufferProcessed);
+                    }
+                    if (!waitAborted)
+                    {
+                        alSourceUnqueueBuffers(_alSource, QUEUEBUFFER_NUM, _bufferIds);
+                        CHECK_AL_ERROR_DEBUG();
+                    }
+                }
+                AXLOGV("{}", "UnqueueBuffers Before alSourceStop");
+#endif
+            }
+        }
+    } while (false);
+
+    clearEffects();
+
+    AXLOGV("{}", "Before alSourceStop");
+    alSourceStop(_alSource);
+    CHECK_AL_ERROR_DEBUG();
+    AXLOGV("{}", "Before alSourcei");
+    alSourcei(_alSource, AL_BUFFER, 0);
+    CHECK_AL_ERROR_DEBUG();
+
+    _removeByAudioEngine = true;
+
+    _ready = false;
+    AXLOGV("AudioPlayer::stop end, id={}", _id);
+}
+
+void AudioPlayer::setCache(AudioCache* cache)
+{
+    _audioCache = cache;
+}
+
+bool AudioPlayer::play2d()
+{
+    std::unique_lock<std::mutex> lck(_play2dMutex);
+    AXLOGV("AudioPlayer::play2d, _alSource: {}, player id={}", _alSource, _id);
+
+    if (_stopping)
+        return false;
+
+    /*********************************************************************/
+    /*       Note that it may be in sub thread or in main thread.       **/
+    /*********************************************************************/
+    bool ret = false;
+    do
+    {
+        if (_audioCache->_state != AudioCache::State::READY)
+        {
+            AXLOGE("{}", "alBuffer isn't ready for play!");
+            break;
+        }
+
+        alSourcei(_alSource, AL_BUFFER, 0);
+        CHECK_AL_ERROR_DEBUG();
+        alSourcef(_alSource, AL_PITCH, _pitch > 0.f ? _pitch : 1.0f);   // OpenDash: keep a pitch set before the play (GD SFX speed)
+        CHECK_AL_ERROR_DEBUG();
+        alSourcef(_alSource, AL_GAIN, _volume);
+        CHECK_AL_ERROR_DEBUG();
+        alSourcei(_alSource, AL_LOOPING, AL_FALSE);
+        CHECK_AL_ERROR_DEBUG();
+
+        if (_audioCache->_queBufferFrames == 0)
+        {
+            if (_loop)
+            {
+                alSourcei(_alSource, AL_LOOPING, AL_TRUE);
+                CHECK_AL_ERROR_DEBUG();
+            }
+        }
+        else
+        {
+            alGenBuffers(QUEUEBUFFER_NUM, _bufferIds);
+
+            auto alError = alGetError();
+            if (alError == AL_NO_ERROR)
+            {
+                // OpenDash: decode the first buffers at the start time, else a song with an offset
+                // starts with a blip of its intro.
+                bool seeked = false;
+                if (_timeDirty && _currTime > 0.0f)
+                {
+                    if (AudioDecoder* dec = AudioDecoderManager::createDecoder(_audioCache->_fileFullPath))
+                    {
+                        bool plainPcm = dec->open(_audioCache->_fileFullPath);
+#if AX_USE_ALSOFT
+                        plainPcm = plainPcm && dec->getSourceFormat() != AUDIO_SOURCE_FORMAT::ADPCM &&
+                                   dec->getSourceFormat() != AUDIO_SOURCE_FORMAT::IMA_ADPCM;
+#endif
+                        const uint32_t frames    = _audioCache->_queBufferFrames;
+                        const uint32_t seekFrame = plainPcm ? static_cast<uint32_t>(_currTime * dec->getSampleRate()) : 0;
+                        if (plainPcm && dec->seek(seekFrame))
+                        {
+                            std::vector<char> pcm(dec->framesToBytes(frames));
+                            for (int index = 0; index < QUEUEBUFFER_NUM; ++index)
+                            {
+                                const uint32_t read = dec->readFixedFrames(frames, pcm.data());
+                                alBufferData(_bufferIds[index], _audioCache->_format, pcm.data(),
+                                             dec->framesToBytes(read), dec->getSampleRate());
+                            }
+                            _streamStartFrame = static_cast<int>(seekFrame + frames * QUEUEBUFFER_NUM);
+                            _timeDirty        = false;
+                            seeked            = true;
+                        }
+                        AudioDecoderManager::destroyDecoder(dec);
+                    }
+                }
+                for (int index = 0; !seeked && index < QUEUEBUFFER_NUM; ++index)
+                {
+                    alBufferData(_bufferIds[index], _audioCache->_format, _audioCache->_queBuffers[index],
+                                 _audioCache->_queBufferSize[index], _audioCache->_sampleRate);
+                }
+                CHECK_AL_ERROR_DEBUG();
+            }
+            else
+            {
+                AXLOGE("{}:alGenBuffers error code: {:#x}", __FUNCTION__, alError);
+                break;
+            }
+            _streamingSource = true;
+        }
+
+        {
+            std::unique_lock<std::mutex> lk(_sleepMutex);
+            if (_stopping)
+                break;
+
+            if (_streamingSource)
+            {
+                // To continuously stream audio from a source without interruption, buffer queuing is required.
+                alSourceQueueBuffers(_alSource, QUEUEBUFFER_NUM, _bufferIds);
+                CHECK_AL_ERROR_DEBUG();
+                _rotateBufferThread = new std::thread(&AudioPlayer::rotateBufferThread, this,
+                                                      _streamStartFrame >= 0 ? _streamStartFrame
+                                                                             : _audioCache->_queBufferFrames * QUEUEBUFFER_NUM + 1);
+            }
+            else
+            {
+                alSourcei(_alSource, AL_BUFFER, _audioCache->_alBufferId);
+                CHECK_AL_ERROR_DEBUG();
+            }
+
+            alSourcePlay(_alSource);
+        }
+
+        auto alError = alGetError();
+        if (alError != AL_NO_ERROR)
+        {
+            AXLOGE("{}:alSourcePlay error code:{:#x}", __FUNCTION__, (int)alError);
+            break;
+        }
+
+        ALint state;
+        alGetSourcei(_alSource, AL_SOURCE_STATE, &state);
+        if (state != AL_PLAYING)
+            AXLOGE("state isn't playing, {}, {}, cache id={}, player id={}", state, _audioCache->_fileFullPath,
+                   _audioCache->_id, _id);
+
+        // OpenAL framework: sometime when switch audio too fast, the result state will error, but there is no any
+        // alError, so just skip for workaround.
+        assert(state == AL_PLAYING);
+
+        if (!_streamingSource && _currTime >= 0.0f)
+        {
+            alSourcef(_alSource, AL_SEC_OFFSET, _currTime);
+            CHECK_AL_ERROR_DEBUG();
+        }
+
+        _ready = true;
+        ret    = true;
+    } while (false);
+
+    if (!ret)
+    {
+        _removeByAudioEngine = true;
+    }
+
+    return ret;
+}
+
+bool AudioPlayer::play3d()
+{
+    std::unique_lock<std::mutex> lck(_play2dMutex);
+    AXLOGV("AudioPlayer::play2d, _alSource: {}, player id={}", _alSource, _id);
+
+    if (_stopping)
+        return false;
+
+    /*********************************************************************/
+    /*       Note that it may be in sub thread or in main thread.       **/
+    /*********************************************************************/
+    bool ret = false;
+    do
+    {
+        if (_audioCache->_state != AudioCache::State::READY)
+        {
+            AXLOGE("{}", "alBuffer isn't ready for play!");
+            break;
+        }
+
+        alSourcei(_alSource, AL_BUFFER, 0);
+        CHECK_AL_ERROR_DEBUG();
+        alSourcef(_alSource, AL_PITCH, _pitch > 0.f ? _pitch : 1.0f);   // OpenDash: keep a pitch set before the play (GD SFX speed)
+        CHECK_AL_ERROR_DEBUG();
+        alSourcef(_alSource, AL_GAIN, _volume);
+        CHECK_AL_ERROR_DEBUG();
+        alSourcei(_alSource, AL_LOOPING, AL_FALSE);
+        CHECK_AL_ERROR_DEBUG();
+        alSource3f(_alSource, AL_POSITION, _sourcePosition.x, _sourcePosition.y, _sourcePosition.z);
+        CHECK_AL_ERROR_DEBUG();
+        alSource3f(_alSource, AL_VELOCITY, 0, 0, 0);
+        CHECK_AL_ERROR_DEBUG();
+        alSourcef(_alSource, AL_REFERENCE_DISTANCE, _distanceScale);
+        CHECK_AL_ERROR_DEBUG();
+
+        if (_audioCache->_queBufferFrames == 0)
+        {
+            if (_loop)
+            {
+                alSourcei(_alSource, AL_LOOPING, AL_TRUE);
+                CHECK_AL_ERROR_DEBUG();
+            }
+        }
+        else
+        {
+            alGenBuffers(QUEUEBUFFER_NUM, _bufferIds);
+
+            auto alError = alGetError();
+            if (alError == AL_NO_ERROR)
+            {
+                for (int index = 0; index < QUEUEBUFFER_NUM; ++index)
+                {
+                    alBufferData(_bufferIds[index], _audioCache->_format, _audioCache->_queBuffers[index],
+                                 _audioCache->_queBufferSize[index], _audioCache->_sampleRate);
+                }
+                CHECK_AL_ERROR_DEBUG();
+            }
+            else
+            {
+                AXLOGE("{}:alGenBuffers error code: {:#x}", __FUNCTION__, alError);
+                break;
+            }
+            _streamingSource = true;
+        }
+
+        {
+            std::unique_lock<std::mutex> lk(_sleepMutex);
+            if (_stopping)
+                break;
+
+            if (_streamingSource)
+            {
+                // To continuously stream audio from a source without interruption, buffer queuing is required.
+                alSourceQueueBuffers(_alSource, QUEUEBUFFER_NUM, _bufferIds);
+                CHECK_AL_ERROR_DEBUG();
+                _rotateBufferThread = new std::thread(&AudioPlayer::rotateBufferThread, this,
+                                                      _audioCache->_queBufferFrames * QUEUEBUFFER_NUM + 1);
+            }
+            else
+            {
+                alSourcei(_alSource, AL_BUFFER, _audioCache->_alBufferId);
+                CHECK_AL_ERROR_DEBUG();
+            }
+
+            alSourcePlay(_alSource);
+        }
+
+        auto alError = alGetError();
+        if (alError != AL_NO_ERROR)
+        {
+            AXLOGE("{}:alSourcePlay error code:{:#x}", __FUNCTION__, (int)alError);
+            break;
+        }
+
+        ALint state;
+        alGetSourcei(_alSource, AL_SOURCE_STATE, &state);
+        if (state != AL_PLAYING)
+            AXLOGE("state isn't playing, {}, {}, cache id={}, player id={}", state, _audioCache->_fileFullPath,
+                   _audioCache->_id, _id);
+
+        // OpenAL framework: sometime when switch audio too fast, the result state will error, but there is no any
+        // alError, so just skip for workaround.
+        assert(state == AL_PLAYING);
+
+        if (!_streamingSource && _currTime >= 0.0f)
+        {
+            alSourcef(_alSource, AL_SEC_OFFSET, _currTime);
+            CHECK_AL_ERROR_DEBUG();
+        }
+
+        _ready = true;
+        ret    = true;
+    } while (false);
+
+    if (!ret)
+    {
+        _removeByAudioEngine = true;
+    }
+
+    return ret;
+}
+
+void AudioPlayer::clearEffects()
+{
+#if AX_USE_ALSOFT
+    if (_reverbEffect == 0)
+        return;
+
+    auto&& efx = AudioEffectsExtension::getInstance();
+
+    if (!efx->isAvailable())
+        return;
+
+    efx->bindSourceToAuxiliarySlot(_alSource, 0, 0, 0);
+    alSourcei(_alSource, AL_DIRECT_FILTER, 0);  // unset filter
+    CHECK_AL_ERROR_DEBUG();
+
+    efx->deleteAuxiliaryEffectSlot(_reverbSlot);
+    _reverbSlot = 0;
+
+    efx->deleteEffect(_reverbEffect);
+    _reverbEffect = 0;
+#endif
+}
+
+// rotateBufferThread is used to rotate alBufferData for _alSource when playing big audio file
+void AudioPlayer::rotateBufferThread(int offsetFrame)
+{
+    yasio::set_thread_name("axmol-audio");
+
+    char* tmpBuffer           = nullptr;
+    auto& fullPath            = _audioCache->_fileFullPath;
+    AudioDecoder* decoder     = AudioDecoderManager::createDecoder(fullPath);
+    long long rotateSleepTime = static_cast<long long>(QUEUEBUFFER_TIME_STEP * 1000) / 2;
+    do
+    {
+        BREAK_IF(decoder == nullptr || !decoder->open(fullPath));
+
+        const uint32_t framesToRead = _audioCache->_queBufferFrames;
+        const uint32_t bufferSize   = decoder->framesToBytes(framesToRead);
+#if AX_USE_ALSOFT
+        const auto sourceFormat = decoder->getSourceFormat();
+#endif
+        tmpBuffer = (char*)malloc(bufferSize);
+        memset(tmpBuffer, 0, bufferSize);
+
+        if (offsetFrame != 0)
+        {
+            decoder->seek(offsetFrame);
+        }
+
+        ALint sourceState;
+        ALint bufferProcessed = 0;
+        bool needToExitThread = false;
+
+        while (!_stopping)
+        {
+            // OpenDash: drop the whole queue and refill from the new position at once, so no buffers of the old
+            // position play first; keeps the source's playing / paused state.
+            if (_timeDirty)
+            {
+                std::lock_guard<std::mutex> streamLock(_streamMutex);
+                ALint stateBefore = AL_INITIAL;
+                alGetSourcei(_alSource, AL_SOURCE_STATE, &stateBefore);
+                _timeDirty = false;
+                alSourceStop(_alSource);
+                ALint queued = 0;
+                alGetSourcei(_alSource, AL_BUFFERS_QUEUED, &queued);
+                ALuint ids[QUEUEBUFFER_NUM];
+                int count = 0;
+                while (queued-- > 0 && count < QUEUEBUFFER_NUM)
+                    alSourceUnqueueBuffers(_alSource, 1, &ids[count++]);
+                offsetFrame = _currTime * decoder->getSampleRate();
+                decoder->seek(offsetFrame);
+                int filled = 0;
+                for (; filled < count; ++filled)
+                {
+                    auto framesRead = decoder->readFixedFrames(framesToRead, tmpBuffer);
+                    if (framesRead == 0 && _loop)
+                    {
+                        decoder->seek(0);
+                        framesRead = decoder->readFixedFrames(framesToRead, tmpBuffer);
+                    }
+                    if (framesRead == 0)
+                        break;
+#if AX_USE_ALSOFT
+                    if (sourceFormat == AUDIO_SOURCE_FORMAT::ADPCM || sourceFormat == AUDIO_SOURCE_FORMAT::IMA_ADPCM)
+                        alBufferi(ids[filled], AL_UNPACK_BLOCK_ALIGNMENT_SOFT, decoder->getSamplesPerBlock());
+#endif
+                    alBufferData(ids[filled], _audioCache->_format, tmpBuffer, decoder->framesToBytes(framesRead),
+                                 decoder->getSampleRate());
+                }
+                if (filled > 0)
+                    alSourceQueueBuffers(_alSource, filled, ids);
+                if (stateBefore == AL_PLAYING || stateBefore == AL_PAUSED)
+                    alSourcePlay(_alSource);
+                if (stateBefore == AL_PAUSED)
+                    alSourcePause(_alSource);
+                CHECK_AL_ERROR_DEBUG();
+            }
+
+            alGetSourcei(_alSource, AL_SOURCE_STATE, &sourceState);
+            if (sourceState == AL_PLAYING)
+            {
+                alGetSourcei(_alSource, AL_BUFFERS_PROCESSED, &bufferProcessed);
+                while (bufferProcessed > 0)
+                {
+                    bufferProcessed--;
+                    if (_timeDirty)
+                    {
+                        _timeDirty  = false;
+                        // seek() takes per-channel FRAMES (AudioDecoder.h); multiplying by the channel count
+                        // made a stereo .ogg (ov_pcm_seek) seek to twice the requested time.
+                        offsetFrame = _currTime * decoder->getSampleRate();
+                        decoder->seek(offsetFrame);
+                    }
+                    else
+                    {
+                        _currTime += QUEUEBUFFER_TIME_STEP;
+                        if (_currTime > _audioCache->_duration)
+                        {
+                            if (_loop)
+                            {
+                                _currTime = 0.0f;
+                            }
+                            else
+                            {
+                                _currTime = _audioCache->_duration;
+                            }
+                        }
+                    }
+
+                    auto framesRead = decoder->readFixedFrames(framesToRead, tmpBuffer);
+
+                    if (framesRead == 0)
+                    {
+                        if (_loop)
+                        {
+                            decoder->seek(0);
+                            framesRead = decoder->readFixedFrames(framesToRead, tmpBuffer);
+                        }
+                        else
+                        {
+                            needToExitThread = true;
+                            break;
+                        }
+                    }
+                    /*
+                     While the source is playing, alSourceUnqueueBuffers can be called to remove buffers which have
+                     already played. Those buffers can then be filled with new data or discarded. New or refilled
+                     buffers can then be attached to the playing source using alSourceQueueBuffers. As long as there is
+                     always a new buffer to play in the queue, the source will continue to play.
+                     */
+                    ALuint bid;
+                    alSourceUnqueueBuffers(_alSource, 1, &bid);
+#if AX_USE_ALSOFT
+                    if (sourceFormat == AUDIO_SOURCE_FORMAT::ADPCM || sourceFormat == AUDIO_SOURCE_FORMAT::IMA_ADPCM)
+                        alBufferi(bid, AL_UNPACK_BLOCK_ALIGNMENT_SOFT, decoder->getSamplesPerBlock());
+#endif
+                    alBufferData(bid, _audioCache->_format, tmpBuffer, decoder->framesToBytes(framesRead),
+                                 decoder->getSampleRate());
+                    alSourceQueueBuffers(_alSource, 1, &bid);
+                }
+            }
+            /* Make sure the source hasn't underrun */
+            else if (sourceState != AL_PAUSED)
+            {
+                ALint queued;
+
+                /* If no buffers are queued, playback is finished */
+                alGetSourcei(_alSource, AL_BUFFERS_QUEUED, &queued);
+                if (queued == 0)
+                {
+                    needToExitThread = true;
+                }
+                else
+                {
+                    // OpenDash: the queue ran dry (the source stopped by itself): the song now plays that much later than
+                    // it should for good - logged, it is the music-desync suspect
+                    static int s_underruns = 0;
+                    AXLOGW("audio: stream underrun #{} at {:.2f} s ({} buffers queued), restarting", ++s_underruns,
+                           (float)_currTime, (int)queued);
+                    alSourcePlay(_alSource);
+                    if (alGetError() != AL_NO_ERROR)
+                    {
+                        AXLOGE("{}", "Error restarting playback!");
+                        needToExitThread = true;
+                    }
+                }
+            }
+
+            std::unique_lock<std::mutex> lk(_sleepMutex);
+            if (_stopping || needToExitThread)
+            {
+                break;
+            }
+#if defined(__APPLE__)
+            if (!_needWakeupRotateThread)
+            {
+                _sleepCondition.wait_for(lk, std::chrono::milliseconds(rotateSleepTime));
+            }
+
+            _needWakeupRotateThread = false;
+#else
+            _sleepCondition.wait_for(lk, std::chrono::milliseconds(rotateSleepTime));
+#endif
+        }
+
+    } while (false);
+
+    AXLOGV("{}", "Exit rotate buffer thread ...");
+    AudioDecoderManager::destroyDecoder(decoder);
+    free(tmpBuffer);
+    _isRotateThreadExited = true;
+}
+
+#if defined(__APPLE__)
+void AudioPlayer::wakeupRotateThread()
+{
+    _needWakeupRotateThread = true;
+    _sleepCondition.notify_all();
+}
+#endif
+
+bool AudioPlayer::isFinished() const
+{
+    if (_streamingSource)
+        return _isRotateThreadExited;
+    else
+    {
+        ALint sourceState;
+        alGetSourcei(_alSource, AL_SOURCE_STATE, &sourceState);
+        return sourceState == AL_STOPPED;
+    }
+}
+
+void AudioPlayer::setReverbProperties(const ReverbProperties* reverbProperties)
+{
+#if AX_USE_ALSOFT
+    auto&& efx = AudioEffectsExtension::getInstance();
+
+    if (!efx->isAvailable())
+        return;
+
+    if (reverbProperties)
+    {
+        _reverbProperties = *reverbProperties;
+
+        /* Clear error state. */
+        alGetError();
+
+        if (_reverbSlot == 0)
+        {
+            efx->genAuxiliaryEffectSlots(1, _reverbSlot);
+        }
+
+        if (_reverbEffect == 0)
+        {
+            efx->genEffect(_reverbEffect);
+        }
+
+        efx->setEffectParamInt(_reverbEffect, AL_EFFECT_TYPE, AL_EFFECT_EAXREVERB);
+        auto err = alGetError();
+        if (AL_NO_ERROR == err)
+        {
+            // EAX Reverb
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_DENSITY, _reverbProperties.flDensity);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_DIFFUSION, _reverbProperties.flDiffusion);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_GAIN, _reverbProperties.flGain);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_GAINHF, _reverbProperties.flGainHF);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_GAINLF, _reverbProperties.flGainLF);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_DECAY_TIME, _reverbProperties.flDecayTime);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_DECAY_HFRATIO, _reverbProperties.flDecayHFRatio);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_DECAY_LFRATIO, _reverbProperties.flDecayLFRatio);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_REFLECTIONS_GAIN, _reverbProperties.flReflectionsGain);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_REFLECTIONS_DELAY,
+                                     _reverbProperties.flReflectionsDelay);
+            efx->setEffectParamFloatArray(_reverbEffect, AL_EAXREVERB_REFLECTIONS_PAN,
+                                          _reverbProperties.flReflectionsPan);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_LATE_REVERB_GAIN, _reverbProperties.flLateReverbGain);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_LATE_REVERB_DELAY,
+                                     _reverbProperties.flLateReverbDelay);
+            efx->setEffectParamFloatArray(_reverbEffect, AL_EAXREVERB_LATE_REVERB_PAN,
+                                          _reverbProperties.flLateReverbPan);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_ECHO_TIME, _reverbProperties.flEchoTime);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_ECHO_DEPTH, _reverbProperties.flEchoDepth);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_MODULATION_TIME, _reverbProperties.flModulationTime);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_MODULATION_DEPTH, _reverbProperties.flModulationDepth);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_AIR_ABSORPTION_GAINHF,
+                                     _reverbProperties.flAirAbsorptionGainHF);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_LFREFERENCE, _reverbProperties.flLFReference);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_HFREFERENCE, _reverbProperties.flHFReference);
+            efx->setEffectParamFloat(_reverbEffect, AL_EAXREVERB_ROOM_ROLLOFF_FACTOR,
+                                     _reverbProperties.flRoomRolloffFactor);
+            efx->setEffectParamInt(_reverbEffect, AL_EAXREVERB_DECAY_HFLIMIT, _reverbProperties.iDecayHFLimit);
+        }
+        else
+        {
+            // Standad Reverb
+            efx->setEffectParamInt(_reverbEffect, AL_EFFECT_TYPE, AL_EFFECT_REVERB);
+
+            efx->setEffectParamFloat(_reverbEffect, AL_REVERB_DENSITY, _reverbProperties.flDensity);
+            efx->setEffectParamFloat(_reverbEffect, AL_REVERB_DIFFUSION, _reverbProperties.flDiffusion);
+            efx->setEffectParamFloat(_reverbEffect, AL_REVERB_GAIN, _reverbProperties.flGain);
+            efx->setEffectParamFloat(_reverbEffect, AL_REVERB_GAINHF, _reverbProperties.flGainHF);
+            efx->setEffectParamFloat(_reverbEffect, AL_REVERB_DECAY_TIME, _reverbProperties.flDecayTime);
+            efx->setEffectParamFloat(_reverbEffect, AL_REVERB_DECAY_HFRATIO, _reverbProperties.flDecayHFRatio);
+            efx->setEffectParamFloat(_reverbEffect, AL_REVERB_REFLECTIONS_GAIN, _reverbProperties.flReflectionsGain);
+            efx->setEffectParamFloat(_reverbEffect, AL_REVERB_REFLECTIONS_DELAY, _reverbProperties.flReflectionsDelay);
+            efx->setEffectParamFloat(_reverbEffect, AL_REVERB_LATE_REVERB_GAIN, _reverbProperties.flLateReverbGain);
+            efx->setEffectParamFloat(_reverbEffect, AL_REVERB_LATE_REVERB_DELAY, _reverbProperties.flLateReverbDelay);
+            efx->setEffectParamFloat(_reverbEffect, AL_REVERB_AIR_ABSORPTION_GAINHF,
+                                     _reverbProperties.flAirAbsorptionGainHF);
+            efx->setEffectParamFloat(_reverbEffect, AL_REVERB_ROOM_ROLLOFF_FACTOR,
+                                     _reverbProperties.flRoomRolloffFactor);
+            efx->setEffectParamInt(_reverbEffect, AL_REVERB_DECAY_HFLIMIT, _reverbProperties.iDecayHFLimit);
+        }
+        efx->auxiliaryEffectSlot(_reverbSlot, AL_EFFECTSLOT_GAIN, /* _reverbSettings.EffectSlotGain*/ 1.0f);
+
+        efx->bindEffectToAuxiliarySlot(_reverbSlot, _reverbEffect);
+        efx->bindSourceToAuxiliarySlot(_alSource, _reverbSlot, 0, 0);
+    }
+    else
+    {
+        _reverbProperties = {};
+        clearEffects();
+    }
+#endif
+}
+
+bool AudioPlayer::setLoop(bool loop)
+{
+    if (!_stopping)
+    {
+        _loop = loop;
+        return true;
+    }
+
+    return false;
+}
+
+bool AudioPlayer::setTime(float time)
+{
+    if (!_stopping && time >= 0.0f && time < _audioCache->_duration)
+    {
+
+        _currTime  = time;
+        _timeDirty = true;
+        _sleepCondition.notify_all();   // OpenDash: flush the queue now, not after the thread's next nap
+
+        return true;
+    }
+    return false;
+}
+}  // namespace ax

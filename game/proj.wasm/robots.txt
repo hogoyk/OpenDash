@@ -1,0 +1,6 @@
+# The game page may be indexed. The rest is not content: the online-request proxy and test builds.
+User-agent: *
+Disallow: /odproxy/
+Disallow: /bench/
+Disallow: /wgpu/
+Allow: /

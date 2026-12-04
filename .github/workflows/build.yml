@@ -1,0 +1,70 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: lukka/get-cmake@latest
+      - name: Packages
+        run: |
+          # Ubuntu's own clang (18 to 20) cannot build the engine's OpenAL: clang 21 from apt.llvm.org
+          wget -q https://apt.llvm.org/llvm.sh && sudo bash llvm.sh 21
+          sudo apt-get install -y libstdc++-14-dev libx11-dev libxmu-dev libxi-dev libxrandr-dev libxinerama-dev libxcursor-dev \
+            libxxf86vm-dev libglu1-mesa-dev libgl1-mesa-dev libegl1-mesa-dev libfontconfig1-dev libgtk-3-dev \
+            libasound2-dev libvlc-dev libvlccore-dev libwayland-dev wayland-protocols libwayland-egl-backend-dev \
+            libxkbcommon-dev
+      - name: Build
+        run: ./build.sh --platform linux
+        env:
+          CC: clang-21
+          CXX: clang++-21
+      - name: Package
+        run: |
+          mkdir dist
+          cp -rL game/build_linux/bin/OpenDash dist/OpenDash
+          tar -C dist -czf OpenDash-linux-x64.tar.gz OpenDash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenDash-linux-x64
+          path: OpenDash-linux-x64.tar.gz
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: lukka/get-cmake@latest
+      - name: Build
+        run: .\build.ps1 -Platform windows
+      - name: Package
+        run: |
+          $exe = Get-ChildItem game\build_windows\bin -Recurse -Filter OpenDash.exe | Select-Object -First 1
+          Copy-Item $exe.Directory.FullName dist\OpenDash -Recurse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenDash-windows-x64
+          path: dist
+
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: lukka/get-cmake@latest
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.3.13750724" "platforms;android-37.0" "build-tools;36.0.0" > /dev/null
+      - name: Build
+        run: ./build.sh --platform android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenDash-android-arm64
+          path: game/proj.android/app/build/outputs/apk/release/*.apk

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>frames</key>
+	<dict>
+		<key>fleym.nongd/JB_Edit.png</key>
+		<dict>
+			<key>aliases</key><array/>
+			<key>spriteOffset</key><string>{0,0}</string>
+			<key>spriteSize</key><string>{32,32}</string>
+			<key>spriteSourceSize</key><string>{32,32}</string>
+			<key>textureRect</key><string>{{2,2},{32,32}}</string>
+			<key>textureRotated</key><false/>
+		</dict>
+		<key>fleym.nongd/JB_ListLogo.png</key>
+		<dict>
+			<key>aliases</key><array/>
+			<key>spriteOffset</key><string>{0,0}</string>
+			<key>spriteSize</key><string>{342,80}</string>
+			<key>spriteSourceSize</key><string>{342,80}</string>
+			<key>textureRect</key><string>{{2,36},{342,80}}</string>
+			<key>textureRotated</key><false/>
+		</dict>
+		<key>fleym.nongd/JB_PinDisc.png</key>
+		<dict>
+			<key>aliases</key><array/>
+			<key>spriteOffset</key><string>{0,0}</string>
+			<key>spriteSize</key><string>{38,38}</string>
+			<key>spriteSourceSize</key><string>{38,38}</string>
+			<key>textureRect</key><string>{{2,118},{38,38}}</string>
+			<key>textureRotated</key><false/>
+		</dict>
+		<key>fleym.nongd/JB_PinDiscGold.png</key>
+		<dict>
+			<key>aliases</key><array/>
+			<key>spriteOffset</key><string>{0,0}</string>
+			<key>spriteSize</key><string>{36,36}</string>
+			<key>spriteSourceSize</key><string>{36,36}</string>
+			<key>textureRect</key><string>{{2,158},{36,36}}</string>
+			<key>textureRotated</key><false/>
+		</dict>
+		<key>fleym.nongd/JB_PinDiscRays.png</key>
+		<dict>
+			<key>aliases</key><array/>
+			<key>spriteOffset</key><string>{0,0}</string>
+			<key>spriteSize</key><string>{45,45}</string>
+			<key>spriteSourceSize</key><string>{45,45}</string>
+			<key>textureRect</key><string>{{2,196},{45,45}}</string>
+			<key>textureRotated</key><false/>
+		</dict>
+	</dict>
+	<key>metadata</key>
+	<dict>
+		<key>format</key><integer>3</integer>
+		<key>pixelFormat</key><string>RGBA8888</string>
+		<key>premultiplyAlpha</key><false/>
+		<key>realTextureFileName</key><string>JukeboxSheet.png</string>
+		<key>size</key><string>{346,243}</string>
+		<key>textureFileName</key><string>JukeboxSheet.png</string>
+	</dict>
+</dict>
+</plist>
