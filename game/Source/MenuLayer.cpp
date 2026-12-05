@@ -40,6 +40,10 @@
 #include "RewardsPage.h"
 #include "GameToolbox/log.h"
 #include "GameToolbox/getTextureString.h"
+#include "external/json.hpp"
+#include <optional>
+#include <climits>
+#include "fmt/format.h"
 #include "GameToolbox/keyboard.h"
 #include "GameToolbox/nodes.h"
 #include "GameToolbox/network.h"
@@ -207,6 +211,96 @@ void MenuLayer::onPlay()
 	Director::getInstance()->replaceScene(TransitionFade::create(0.5f, LevelSelectLayer::scene(0)));
 }
 
+#ifdef __EMSCRIPTEN__
+// web: the release notes (the site's /news.json, edited from its dashboard): the newest version top left, tap it for GD's
+// news popup with one page per release; it opens by itself once per new release (a new player only records it)
+namespace
+{
+	struct WebRelease
+	{
+		int id = 0;
+		std::string version, title, date, notes;
+	};
+	std::vector<WebRelease> s_releases;   // newest first
+	bool s_releasesAsked = false;
+
+	void showReleases(int seenID)
+	{
+		std::vector<GJNewsEntry> entries;
+		std::vector<std::string> headers;
+		for (const auto& r : s_releases)
+		{
+			GJNewsEntry e;
+			e.id = r.id;
+			e.date = r.date;
+			e.title = r.title.empty() ? "What's New" : r.title;
+			if (!r.notes.empty()) e.items.push_back(GJNewsItem{.type = 0, .text = r.notes});
+			entries.push_back(std::move(e));
+			headers.push_back("OpenDash " + r.version);
+		}
+		NewsPopup::create(std::move(entries), std::move(headers), seenID)->show();
+	}
+
+	void addRelease(MenuLayer* menu)
+	{
+		if (s_releases.empty() || menu->getChildByName("odRelease")) return;
+		const Size win = Director::getInstance()->getVisibleSize();
+		auto label = Label::createWithBMFont(GameToolbox::getTextureString("chatFont.fnt"), "OpenDash " + s_releases.front().version);
+		label->setScale(0.6f);
+		label->setOpacity(160);
+		auto item = MenuItemSpriteExtra::create(label, [](Node*) { showReleases(INT_MAX); });
+		auto menuNode = GDMenu::createWithItems({item});
+		menuNode->setName("odRelease");
+		menu->addChild(menuNode, 2);
+		menuNode->setPosition(Vec2(6.f + item->getContentSize().width * 0.5f, win.height - 6.f - item->getContentSize().height * 0.5f));
+
+		auto gm = GameManager::getInstance();
+		const int seen = gm->get<int>("od_releaseSeenID"), newest = s_releases.front().id;
+		if (seen >= newest) return;
+		gm->set<int>("od_releaseSeenID", newest);
+		if (GameStatsManager::getStat("2") > 0) showReleases(seen);   // (attempts: not a new player)
+	}
+
+	MenuLayer* runningMenu()
+	{
+		if (auto scene = Director::getInstance()->getRunningScene())
+			for (auto child : scene->getChildren())
+				if (auto menu = dynamic_cast<MenuLayer*>(child)) return menu;
+		return nullptr;
+	}
+
+	void webRelease(MenuLayer* menu)
+	{
+		if (!s_releases.empty()) addRelease(menu);
+		if (s_releasesAsked) return;
+		s_releasesAsked = true;
+		GameToolbox::executeHttpRequest("/news.json", "", ax::network::HttpRequest::Type::GET,
+			[](ax::network::HttpClient*, ax::network::HttpResponse* response) {
+				auto body = GameToolbox::getResponse(response);
+				if (!body) return;
+				auto j = nlohmann::json::parse(*body, nullptr, false);
+				if (!j.is_object() || !j.contains("releases") || !j["releases"].is_array()) return;
+				std::vector<WebRelease> list;
+				for (const auto& r : j["releases"])
+				{
+					if (!r.is_object()) continue;
+					auto str = [&](const char* k) { return r.contains(k) && r[k].is_string() ? r[k].get<std::string>() : std::string(); };
+					WebRelease w{r.contains("id") && r["id"].is_number_integer() ? r["id"].get<int>() : 0, str("version"), str("title"), str("date"), {}};
+					if (w.version.empty()) continue;
+					if (r.contains("notes") && r["notes"].is_array())
+						for (const auto& n : r["notes"])
+							if (n.is_string()) w.notes += (w.notes.empty() ? "" : "\n") + n.get<std::string>();
+					list.push_back(std::move(w));
+				}
+				std::stable_sort(list.begin(), list.end(), [](const WebRelease& a, const WebRelease& b) { return a.id > b.id; });
+				if (list.empty()) return;
+				s_releases = std::move(list);
+				if (auto m = runningMenu()) addRelease(m);
+			});
+	}
+}
+#endif
+
 bool MenuLayer::init()
 {
 	jukebox::initMod();
@@ -216,6 +310,9 @@ bool MenuLayer::init()
 			return false;
 	}
 	jukebox::onMenuLayerInit(this);
+#ifdef __EMSCRIPTEN__
+	webRelease(this);
+#endif
 	return true;
 }
 

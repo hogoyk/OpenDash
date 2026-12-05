@@ -306,6 +306,8 @@ if(WASM)
     # no function names in the .wasm (a quarter of it: 5.9 of 24 MB, every visitor downloads them). wasm-function[N] in a
     # browser stack trace = line N of OpenDash.html.symbols, kept next to the build (tools/deploy_web.py does not publish it)
     target_link_options(${APP_NAME} PRIVATE "--emit-symbol-map")
+    # wasm32's whole 4 GB for big levels (the default growth limit is 2 GB)
+    target_link_options(${APP_NAME} PRIVATE "-sMAXIMUM_MEMORY=4GB")
     # (the page template is an input of the link: editing only the shell must regenerate the page)
     if(AX_WASM_SHELL_FILE)
         set_property(TARGET ${APP_NAME} APPEND PROPERTY LINK_DEPENDS "${AX_WASM_SHELL_FILE}")

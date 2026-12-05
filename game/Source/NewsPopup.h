@@ -21,10 +21,16 @@ class NewsPopup : public PopupLayer
 {
 public:
 	static NewsPopup* create();
+	// the same popup for entries of our own (the web release notes), one page each with its own header: no news download,
+	// no read marks; entries with an id above `seenID` get the new-entry icon
+	static NewsPopup* create(std::vector<GJNewsEntry> entries, std::vector<std::string> headers, int seenID);
 	~NewsPopup() override;
 
 private:
 	bool init();
+	bool _fixed = false;
+	std::vector<std::string> _headers;
+	ax::Label* _headerLabel = nullptr;
 	// FUN_14049b2d0 (@0x49b2d0): copies the news, marks the latest id read (GameManager "newsLastReadID") and shows the
 	// current page again
 	void reloadNews();

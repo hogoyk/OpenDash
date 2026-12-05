@@ -355,4 +355,112 @@ namespace AchievementManager
 			pct = std::fmin(100.0f, pct);
 		reportAchievement(id, (int)pct);
 	}
+	namespace
+	{
+		struct Goal { const char* id; float div; };   // div 0 = "stat >= 1" (100)
+		struct StatGoals { int stat; std::vector<Goal> goals; };
+
+		// (int)floorf((float)stat / div * 100); the shard stats 16-20 divide as ints first
+		int goalPercent(int stat, float div, bool intDiv)
+		{
+			if (div == 0.f) return 100;
+			const float q = intDiv ? (float)(stat / (int)div) : (float)stat / div;
+			return (int)std::floor(q * 100.f);
+		}
+
+		void reportGoals(int stat, const std::vector<Goal>& goals, bool intDiv)
+		{
+			for (const Goal& g : goals)
+				if (g.div != 0.f || stat >= 1) reportAchievement(g.id, goalPercent(stat, g.div, intDiv));
+		}
+
+		const std::vector<StatGoals>& statGoals()
+		{
+			static std::vector<std::vector<std::string>> ids;
+			static const std::vector<StatGoals> table = [] {
+				std::vector<StatGoals> t;
+				// (stat, ids in order, divisors; 0 = reached at 1)
+				auto add = [&](int stat, std::vector<std::string> names, std::vector<float> divs) {
+					ids.push_back(std::move(names));
+					StatGoals sg{stat, {}};
+					for (size_t i = 0; i < divs.size(); i++) sg.goals.push_back({ids.back()[i].c_str(), divs[i]});
+					t.push_back(std::move(sg));
+				};
+				auto num = [](const char* p, int from, int to) {
+					std::vector<std::string> v;
+					for (int i = from; i <= to; i++) v.push_back(fmt::format("geometry.ach.{}{:02}", p, i));
+					return v;
+				};
+				auto plain = [](std::vector<std::string> v) {
+					for (auto& s : v) s = "geometry.ach." + s;
+					return v;
+				};
+				add(1, num("jump", 1, 11), {1000, 10000, 20000, 50000, 100000, 200000, 300000, 400000, 500000, 750000, 1000000});
+				add(2, num("attempt", 1, 14), {100, 500, 2000, 10000, 20000, 30000, 40000, 60000, 80000, 100000, 135000, 185000, 250000, 300000});
+				add(4, num("custom", 1, 14), {0, 10, 50, 100, 200, 300, 500, 1000, 1500, 2000, 2500, 3000, 4000, 5000});
+				add(5, num("demon", 1, 27), {0, 2, 3, 4, 5, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120, 140, 160, 180, 200, 225, 250, 300, 350, 400, 500});
+				add(6, num("stars", 1, 33), {100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000,
+											 6500, 7000, 7500, 8000, 9000, 10000, 12000, 14000, 16000, 18000, 20000, 22500, 25000});
+				add(7, num("mappacks", 1, 10), {0, 5, 10, 15, 20, 25, 30, 35, 40, 45});
+				add(8, num("coins", 1, 28), {5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 130, 140, 150, 160});
+				add(9, plain({"secret01", "secret02", "secret02b", "secret03", "secret03b", "secret18"}), {0, 50, 100, 200, 500, 750});
+				add(10, plain({"like02", "like02b", "like03", "like04", "like05", "like06"}), {100, 500, 1000, 2000, 3000, 4000});
+				add(11, plain({"rateDiff02", "rateDiff02b", "rateDiff03", "rateDiff04"}), {100, 500, 1000, 2000});
+				add(12, num("usercoins", 1, 40), {0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 225, 250, 300,
+												  350, 425, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600, 1800, 2000, 2300, 2600, 3000});
+				add(13, num("diamonds", 1, 18), {100, 250, 500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 7000, 9000, 11000, 14000, 17000, 20000, 25000});
+				add(15, num("daily", 1, 7), {0, 25, 50, 100, 150, 250, 365});
+				const char* shards[] = {"Shadow", "Poison", "Fire", "Ice", "Lava", "Earth", "Blood", "Metal", "Light", "Soul"};
+				const int shardStats[] = {16, 17, 18, 19, 20, 23, 24, 25, 26, 27};
+				for (int i = 0; i < 10; i++) add(shardStats[i], num(fmt::format("shard{}", shards[i]).c_str(), 1, 5), {5, 15, 35, 65, 100});
+				add(28, num("moons", 1, 26), {100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000,
+											  6500, 7000, 7500, 8000, 9000, 10000});
+				add(40, num("gauntlets", 1, 4), {0, 5, 10, 15});
+				add(41, num("lists", 1, 7), {0, 10, 25, 50, 100, 150, 200});
+				add(42, num("insane", 1, 10), {5, 10, 25, 50, 75, 100, 200, 300, 400, 500});
+				add(44, num("hyped", 1, 1), {0});
+				// the shard bonuses: the lowest of the five shards
+				add(-1, num("shardBonus", 1, 5), {5, 15, 35, 65, 100});
+				add(-2, num("shardBonusB", 1, 5), {5, 15, 35, 65, 100});
+				return t;
+			}();
+			return table;
+		}
+
+		const StatGoals* goalsFor(int stat)
+		{
+			for (const auto& g : statGoals())
+				if (g.stat == stat) return &g;
+			return nullptr;
+		}
+
+		int lowestStat(std::initializer_list<const char*> keys)
+		{
+			int m = GameStatsManager::getStat(*keys.begin());
+			for (const char* k : keys) m = std::min(m, GameStatsManager::getStat(k));
+			return m;
+		}
+	}
+
+	// GameStatsManager::checkAchievement (2.2091 0x2db410): the stat's goals; the shard stats 16-20 also the bonus of the
+	// lowest of 16-20 (int division), 23-27 that of 23-27; 30-39 the paths
+	void checkStatAchievement(const std::string& key)
+	{
+		const int k = std::atoi(key.c_str());
+		if (k >= 30 && k <= 39)
+		{
+			const float stat = (float)GameStatsManager::getStat(key);
+			for (int i = 100, n = 1; i <= 1000; i += 100, n++)
+				reportAchievement(fmt::format("geometry.ach.path{:02}.{:02}", k - 29, n), (int)std::floor(stat / (float)i * 100.f));
+			return;
+		}
+		const StatGoals* g = goalsFor(k);
+		if (!g) return;
+		const bool intDiv = k >= 16 && k <= 20;
+		reportGoals(GameStatsManager::getStat(key), g->goals, intDiv);
+		if (intDiv)
+			reportGoals(lowestStat({"18", "19", "17", "16", "20"}), goalsFor(-1)->goals, true);
+		else if (k >= 23 && k <= 27)
+			reportGoals(lowestStat({"23", "24", "25", "26", "27"}), goalsFor(-2)->goals, false);
+	}
 }

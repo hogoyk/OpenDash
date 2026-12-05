@@ -51,4 +51,6 @@ namespace AchievementManager
 	// GameStatsManager 0x2e0880 (checkCoinAchievement): the "all 3 secret coins" achievements of levels 14 / 18 / 20
 	// and Tower levels 5001-5004
 	void checkCoinAchievement(GJGameLevel* level);
+	// GameStatsManager::checkAchievement (0x2db410): the achievements of a stat, run whenever it is set
+	void checkStatAchievement(const std::string& key);
 }

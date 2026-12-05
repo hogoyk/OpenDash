@@ -426,10 +426,8 @@ bool AppDelegate::benchEnsureForeground()
 
 void AppDelegate::applyWindowSettings()
 {
-#ifdef __EMSCRIPTEN__
-	return;   // the web build: the browser owns the window (full page; its own fullscreen); GLFW has no monitors there
-#endif
-#ifdef AX_PLATFORM_PC
+	// (not on the web: the browser owns the window, full page with its own fullscreen; GLFW has no monitors there)
+#if defined(AX_PLATFORM_PC) && !defined(__EMSCRIPTEN__)
 #if AX_TARGET_PLATFORM == AX_PLATFORM_WIN32
 	// OPENDASH_BENCH_FULLSCREEN: a benchmark in borderless fullscreen, in front, even under the replay harness
 	if (odGetenv("OPENDASH_BENCH_FULLSCREEN"))

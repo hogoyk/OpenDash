@@ -52,6 +52,24 @@ NewsPopup* NewsPopup::create()
 	return nullptr;
 }
 
+NewsPopup* NewsPopup::create(std::vector<GJNewsEntry> entries, std::vector<std::string> headers, int seenID)
+{
+	auto ret = new (std::nothrow) NewsPopup();
+	if (!ret)
+		return nullptr;
+	ret->_fixed = true;
+	ret->_news = std::move(entries);
+	ret->_headers = std::move(headers);
+	ret->_lastReadID = seenID;
+	if (!ret->init())
+	{
+		delete ret;
+		return nullptr;
+	}
+	ret->autorelease();
+	return ret;
+}
+
 // FUN_14049a800 (destructor): leaves the delegates, drops the image textures it loaded
 NewsPopup::~NewsPopup()
 {
@@ -69,7 +87,7 @@ bool NewsPopup::init()
 	_noElasticity = true;
 
 	auto mdm = MusicDownloadManager::getInstance();
-	if (!mdm->newsLoadedFromDisk())
+	if (!_fixed && !mdm->newsLoadedFromDisk())
 	{
 		mdm->markNewsLoadedFromDisk();
 		if (mdm->getNews().empty())
@@ -97,8 +115,9 @@ bool NewsPopup::init()
 		if (pageHasImage(_page, file))
 			showPage(_page);
 	};
-	mdm->addListener(this, std::move(l));
-	if (mdm->getNews().empty())
+	if (!_fixed)
+		mdm->addListener(this, std::move(l));
+	if (!_fixed && mdm->getNews().empty())
 		mdm->resetNewsChecked();
 
 	const Size win = Director::getInstance()->getVisibleSize();
@@ -121,10 +140,10 @@ bool NewsPopup::init()
 		corner->setPosition(c + corners[i]);
 	}
 
-	auto title = Label::createWithBMFont(GameToolbox::getTextureString("goldFont.fnt"), "News");
-	title->setScale(0.9f);
-	title->setPosition({c.x, (c.y + kHeight * 0.5f) - 17.f});
-	_mainLayer->addChild(title, 3);
+	_headerLabel = Label::createWithBMFont(GameToolbox::getTextureString("goldFont.fnt"), "News");
+	_headerLabel->setScale(0.9f);
+	_headerLabel->setPosition({c.x, (c.y + kHeight * 0.5f) - 17.f});
+	_mainLayer->addChild(_headerLabel, 3);
 
 	auto menu = GDMenu::create();
 	menu->setPosition(Vec2::zero);
@@ -193,6 +212,11 @@ bool NewsPopup::init()
 		}
 	});
 
+	if (_fixed)
+	{
+		showPage(0);
+		return true;
+	}
 	_lastReadID = GameManager::getInstance()->get<int>("newsLastReadID");
 	reloadNews();
 	return true;
@@ -239,6 +263,8 @@ void NewsPopup::showPage(int page)
 	}
 
 	_pageLabel->setString(fmt::format("{} of {}", page + 1, count));
+	if (_fixed && page < (int)_headers.size())
+		_headerLabel->setString(_headers[page]);
 	const GJNewsEntry& entry = _news[page];
 
 	_pageMenu = GDMenu::create();

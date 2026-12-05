@@ -8,13 +8,14 @@
 
 #include "axmol/base/RefPtr.h"
 
+#include "AchievementManager.h"
 #include "GJGameLevel.h"
 #include "GameManager.h"
 
 class GJRewardItem;
 
 // GameStatsManager / UGVs / AchievementManager parts in the GameManager save: gsm_stat_ coin_ ucoin_ (+448 GS_3) pcoin_ (+452) cl_ (+444)
-// mcs/ocs/gcs/tcs_ os/ts_ gds/tds_ <ck>, ugv_, ach_. Not ported: checkAchievement, challenges / paths, +404 cache byte, checkCoinAchievement.
+// mcs/ocs/gcs/tcs_ os/ts_ gds/tds_ <ck>, ugv_, ach_. Not ported: challenges / paths, +404 cache byte.
 namespace GameStatsManager
 {
 	inline void save() { GameManager::getInstance()->save(); }
@@ -23,7 +24,11 @@ namespace GameStatsManager
 
 	inline int getStat(const std::string& key) { return GameManager::getInstance()->get<int>("gsm_stat_" + key); }
 
-	inline void setStat(const std::string& key, int value) { GameManager::getInstance()->set<int>("gsm_stat_" + key, value); }
+	inline void setStat(const std::string& key, int value)
+	{
+		GameManager::getInstance()->set<int>("gsm_stat_" + key, value);
+		AchievementManager::checkStatAchievement(key);
+	}
 
 	// GameStatsManager::incrementStat (gd-ida-decomp.cpp:355252-355300; 1-arg overload :355316). "14" (orbs) is mirrored into "22" while
 	// m_skipIncrementChallenge (2.2091 0x2da460) is false (true only in registerRewardsFromItem); "13" (diamonds) into "29" always.
@@ -37,7 +42,8 @@ namespace GameStatsManager
 			{
 				if (amount)
 					setStat(k, getStat(k) + amount);
-				// amount 0 -> checkAchievement (achievements are not ported)
+				else
+					AchievementManager::checkStatAchievement(k);
 				n = std::atoi(k.c_str());
 				if (n == 14 && !skipIncrementChallenge) { k = "22"; continue; }
 				break;
