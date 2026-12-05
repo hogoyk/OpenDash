@@ -732,14 +732,25 @@ void EditorUI::findObject(int value, bool byID, int dir)
 	focusOn(o->getPosition());
 }
 
-void EditorUI::restoreTransformUndo(EditorUndoObject& pushed, EditorUndoObject& from)
+namespace
 {
-	struct T { TransformFields f; GJTransformControl::Snapshot c; };
-	auto now = std::make_shared<T>();
+	struct TransformUndoState { EditorUI::TransformFields f; GJTransformControl::Snapshot c; };
+}
+
+// 0x2038d0: the transform control's state for an undo (+0x54), +0x51 set
+void EditorUI::storeTransformUndo(EditorUndoObject& u)
+{
+	auto now = std::make_shared<TransformUndoState>();
 	now->f = _snap;
 	now->c = _transformControl->controlState();
-	pushed.transform = now;
-	pushed.transformState = true;
+	u.transform = now;
+	u.transformState = true;
+}
+
+void EditorUI::restoreTransformUndo(EditorUndoObject& pushed, EditorUndoObject& from)
+{
+	using T = TransformUndoState;
+	storeTransformUndo(pushed);
 	auto* was = static_cast<T*>(from.transform.get());
 	if (!was) return;
 	_snap = was->f;

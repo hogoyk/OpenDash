@@ -461,7 +461,7 @@ bool BoomScrollLayer::onPointerDown(PointerEvent* e)
 	if (!e->isPrimaryPressed())
 		return false;
 	const Vec2 loc = GDMenu::pointerToWorld(e);
-	if (!_rect.containsPoint(loc) || _hasTouch || !isRunning())
+	if (_touchDisabled || !_rect.containsPoint(loc) || _hasTouch || !isRunning())
 		return false;
 	for (Node* n = this; n; n = n->getParent())
 		if (!n->isVisible())

@@ -1,4 +1,5 @@
 #include "GameToolbox/scenetime.h"
+#include "WindowLayout.h"
 #include "jukebox/JBHooks.h"
 #include "LevelInfoLayer.h"
 #include "editor/LevelPagePopups.h"
@@ -67,7 +68,7 @@ Scene* LevelInfoLayer::scene(GJGameLevel* level)
 {
 	auto scene = Scene::create();
 	scene->addChild(LevelInfoLayer::create(level));
-	return scene;
+	return WindowLayout::rebuildable(scene, [level] { return LevelInfoLayer::scene(level); });
 }
 
 LevelInfoLayer::~LevelInfoLayer()

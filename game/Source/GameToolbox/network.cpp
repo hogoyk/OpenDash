@@ -147,7 +147,8 @@ void GameToolbox::executeHttpRequest(const std::string& url, const std::string& 
 			"getAccountURL.php", "getGJSongUsage.php", "getGJAudioFilesize.php", "getGJEditorSounds.php"};
 		std::string_view path = std::string_view(url).substr(url.rfind('/') + 1);
 		path = path.substr(0, path.find('?'));   // (custom content server files carry a token query)
-		bool ok = path == "news_version.txt" || path == "news.dat";
+		bool ok = path == "news_version.txt" || path == "news.dat" || path == "musiclibrary_version_02.txt" || path == "musiclibrary_02.dat" ||
+				  path == "sfxlibrary_version.txt" || path == "sfxlibrary.dat";
 		for (const char* a : allowed) ok |= path == a;
 		if (!ok)
 		{

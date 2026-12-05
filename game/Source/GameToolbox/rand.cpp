@@ -40,3 +40,16 @@ void GameToolbox::fast_srand(uint64_t seed)
 	s_fastRandNoLayer = seed;
 	if (BaseGameLayer* l = BaseGameLayer::getInstance()) l->_rngState = static_cast<uint32_t>(seed);
 }
+
+static thread_local uint32_t s_crandState = 1;
+
+int GameToolbox::crand()
+{
+	s_crandState = s_crandState * 214013u + 2531011u;
+	return (int)((s_crandState >> 16) & 0x7fff);
+}
+
+void GameToolbox::csrand(unsigned seed)
+{
+	s_crandState = seed;
+}

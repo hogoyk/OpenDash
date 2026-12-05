@@ -1,4 +1,5 @@
 #include "DailyLevelPage.h"
+#include "GameToolbox/rand.h"
 
 #include <chrono>
 #include <cmath>
@@ -613,7 +614,7 @@ std::string DailyLevelPage::getDailyTimeString(int seconds)
 {
 	if (_type == 2)
 	{
-		if (std::roundf((float)std::rand() / 32767.f * 1000.f) == 187.f)
+		if (std::roundf((float)GameToolbox::crand() / 32767.f * 1000.f) == 187.f)
 			return "This message is extremely rare.";
 		static const char* const kText[] = {
 			"New event level in ... ?", "Events are pretty random", "Next event in random hours from now",
@@ -625,7 +626,7 @@ std::string DailyLevelPage::getDailyTimeString(int seconds)
 			"I wonder if it's a demon?", "A wild event appears!", "Let me cook", "Please wait, cooking.",
 			"I don't think it's coming", "Geometry Dashn't", "Uber gamer moment",
 		};
-		const int i = (int)std::roundf((float)std::rand() / 32767.f * 30.f);
+		const int i = (int)std::roundf((float)GameToolbox::crand() / 32767.f * 30.f);
 		return i >= 0 && i < 30 ? kText[i] : "Free event is free";
 	}
 	const char* name = _type == 0 ? "Daily Level" : _type == 1 ? "Weekly Demon" : "NA";

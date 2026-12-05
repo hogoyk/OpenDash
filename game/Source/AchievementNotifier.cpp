@@ -123,6 +123,8 @@ bool AchievementBar::init(const char* title, const char* desc, const char* icon,
 				descText = unlocked.c_str();
 				iconNode = GJItemIcon::create(unlockType, id, Color32(175, 175, 175, 255), Color32(255, 255, 255, 255),
 											  false, false, true);
+				if (iconNode)
+					iconNode->setAnchorPoint({0.5f, 0.5f});   // (GD's GJItemIcon is a CCSprite: centred)
 			}
 		}
 	}

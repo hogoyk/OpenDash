@@ -83,6 +83,9 @@ public:
 	void setDotScale(float scale);
 
 	void onExit() override;
+	// CCLayer::setTouchEnabled: off = new presses are ignored
+	void setTouchEnabled(bool on) { _touchDisabled = !on; }
+	bool _touchDisabled = false;
 
 	ExtendedLayer* _extendedLayer = nullptr;
 	std::vector<ax::Sprite*> _dots;                       // +316

@@ -27,7 +27,7 @@ using namespace ax;
 // -------------------------------------------------------------------------------------------------
 // CommentCell (2.209 0x150890..0x1539e0)
 
-// GJCommentListLayer::init (2.206 IDA :500344): the thin comment frame (GJ_commentTop / GJ_commentSide) around a list
+// GJCommentListLayer::init (0x39c590): the thin comment frame (GJ_commentTop / GJ_commentSide) around a list
 LayerColor* CommentCell::createListLayer(Node* list, Color32 color, float w, float h)
 {
 	return createListLayer(list, color, w, h, false);
@@ -130,7 +130,7 @@ void CommentCell::buildLayout(float w)
 		if (c.user)
 		{
 			auto icon = OnlineUI::createPlayerIcon(c.user->_iconType, c.user->_iconID, c.user->_playerColor, c.user->_playerColor2, c.user->_special == 2);
-			float s = small ? 0.45f : 0.6f;   // CommentCell :135168-135172 (0x3EE66667 / 0x3F19999A)
+			float s = small ? 0.45f : 0.6f;   // loadFromComment 0x151ea0: (compact 0.75 : 1) x 0.6
 			Vec2 pos{20.f, h - (small ? 11.f : 19.5f)};
 			if (c.user->_iconType == kIconTypeWave) { s *= 1.15f; pos.x += 1.f; }
 			else if (c.user->_iconType == kIconTypeSpider || c.user->_iconType == kIconTypeShip) s *= 0.9f;
@@ -156,22 +156,24 @@ void CommentCell::buildLayout(float w)
 			nameBtn->setEnabled(false);
 		}
 
-		// friend icon (2.209 GJ_sFriendsIcon, z 10, after the name). TODO(decomp): the friend flag comment+0x1c4
-		// is set from the GJUserScore state here; verify the source against 0x150970 before relying on it.
+		// loadFromComment (0x151ea0, 0x1525a6..0x1528dd): the friend icon (comment +0x1c4, key 13) and the elder badge
+		// (modBadge 2 only) follow the name at nameW + iconW + 10 + (12, compact 8); each moves the percent right
+		const float afterName = nameW + (iconW + 10.f) + (small ? 8.f : 12.f);
 		float advance = 0.f;
-		if (c.user && c.user->_friendState == 2)
+		if (c.isFriend)
 		{
 			auto friends = Sprite::createWithSpriteFrameName("GJ_sFriendsIcon_001.png");
+			friends->setScale(small ? 0.66f : 0.9f);
 			_layer->addChild(friends, 10);
-			friends->setPosition({iconW + 10.f + nameW + 4.f, rowY});
+			friends->setPosition({afterName, rowY});
 			advance = small ? 15.f : 20.f;
 		}
-		if (c.modBadge > 0)
+		if (c.modBadge == 2)
 		{
-			auto badge = Sprite::createWithSpriteFrameName(c.modBadge == 2 ? "modBadge_02_001.png" : "modBadge_01_001.png");
+			auto badge = Sprite::createWithSpriteFrameName("modBadge_02_001.png");
 			badge->setScale(small ? 0.55f : 0.75f);
 			_layer->addChild(badge, 10);
-			badge->setPosition({(iconW + 10.f) + nameW + advance + (small ? 8.f : 12.f), rowY});
+			badge->setPosition({advance + afterName, rowY});
 			advance += small ? 15.f : 22.f;
 		}
 		if (c.percent > 0)
@@ -179,6 +181,7 @@ void CommentCell::buildLayout(float w)
 			auto pct = Label::createWithBMFont(GameToolbox::getTextureString("chatFont.fnt"), fmt::format("{}%", c.percent));
 			pct->setAnchorPoint({0.f, 0.5f});
 			pct->setScale((small ? 0.8f : 1.f) * 0.6f);   // loadFromComment: (compact 0.8 : 1.0) x 0.6
+			pct->setColor({0, 0, 0});   // 0x702f60
 			pct->setOpacity(150);
 			_layer->addChild(pct);
 			pct->setPosition({(iconW + 10.f) + advance + nameW + 4.f, rowY});
@@ -229,15 +232,25 @@ void CommentCell::buildLayout(float w)
 	menu->addChild(likeBtn);
 	likeBtn->setPosition(likePos + Vec2(0.f, 2.f));
 
-	// delete (2.209 loadFromComment 0x152b41..0x152e63): shown for your own comment (+0x184), posts on your own profile
-	// (+0x258, +0x194) and comments on your own level. TODO(decomp): the moderator branches (no mod state here).
+	// delete (loadFromComment 0x154071..0x1542d5): your own comment (+0x184), a post on your own profile (+0x258, +0x194),
+	// or a comment on your own saved level (getSavedLevel, not RobTop's comment); types 4 / 5 only your own.
+	// The moderator branches (GameManager +0x428 mod level, the mod checkbox) are not ported: OpenDash has no mod level.
 	{
 		const int myUserID = GameToolbox::accountUserID();
-		const int myAccountID = GameToolbox::accountID();
+		bool ownLevel = false;
+		if (c.commentType != 4 && c.levelID > 0 && c.commentType != 3 && c.accountID != 71)
+		{
+			GJGameLevel* saved = GameLevelManager::getInstance()->getSavedLevel(c.levelID);
+			ownLevel = saved && myUserID > 0 && saved->_playerID == myUserID;
+		}
+		// levelID <= 0 / type 3 read comment +0x1ca (the list / audio owner flag InfoLayer sets): no such lists here
 		const bool own = myUserID > 0 && myUserID == c.userID;
-		const bool ownWall = _options.isAccountPost && myAccountID > 0 && myAccountID == c.accountID;
-		const bool ownLevel = _options.level && myUserID > 0 && _options.level->_playerID == myUserID;
-		if (own || ownWall || ownLevel)
+		bool showDelete;
+		if (c.commentType == 4 || c.commentType == 5)
+			showDelete = own;
+		else
+			showDelete = (_options.isAccountPost && c.accountID == GameToolbox::accountID()) || own || ownLevel;
+		if (showDelete)
 		{
 			auto delSpr = Sprite::createWithSpriteFrameName("GJ_deleteIcon_001.png");
 			delSpr->setScale((small ? 0.6f : 0.8f) * 0.95f);
@@ -380,10 +393,15 @@ void CommentCell::onConfirmDelete()
 	alert->show();
 }
 
+// the "..." button (0x154d10): Report is offered unless the comment is your own post / comment or of type 4 / 5
 void CommentCell::onOptions()
 {
-	const bool isOwn = _comment.accountID > 0 && _comment.accountID == GameToolbox::accountID();
-	CommentOptionsPopup::create(_comment, isOwn)->show();
+	const GJComment& c = _comment;
+	const int myUserID = GameToolbox::accountUserID();
+	const bool ownPost = _options.isAccountPost && c.accountID == GameToolbox::accountID();
+	const bool own = myUserID > 0 && myUserID == c.userID;
+	const bool showReport = !ownPost && !own && c.commentType != 4 && c.commentType != 5;
+	CommentOptionsPopup::create(_comment, showReport)->show();
 }
 
 // smoke entries: cmc_level:<levelID>, cmc_posts:<accountID>, cmc_history:<userID>, cmc_upload:<levelID>,

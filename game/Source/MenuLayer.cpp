@@ -1,4 +1,5 @@
 #include "jukebox/JBHooks.h"
+#include "WindowLayout.h"
 #include <fstream>
 #include "ODEnv.h"
 #include <cstdlib>
@@ -6,6 +7,11 @@
 #include "AppDelegate.h"
 
 #include "GarageLayer.h"
+#include "AchievementsLayer.h"
+#include "StatsLayer.h"
+#include "TOSPopup.h"
+#include "axmol/2d/ActionInstant.h"
+#include "axmol/2d/ActionInterval.h"
 #include "MenuGameLayer.h"
 #include "CreatorLayer.h"
 #include "AlertLayer.h"
@@ -65,7 +71,7 @@ Scene* MenuLayer::scene()
 {
 	Scene* scene = Scene::create();
 	scene->addChild(MenuLayer::create());
-	return scene;
+	return WindowLayout::rebuildable(scene, [] { return MenuLayer::scene(); });
 }
 
 MenuLayer* MenuLayer::create()
@@ -125,16 +131,47 @@ void MenuLayer::updateNewsBadge()
 	_newsSprite->addChild(badge, 10);
 }
 
-// MenuLayer::onQuit (2.2091 0x475160) + FLAlert_Clicked button 2 -> endGame
+// MenuLayer::onQuit (2.2091 0x475160) + FLAlert_Clicked tag 0, button 2: the game is saved (AppDelegate::trySaveGame), then
+// endGame (0x4755c0) 0.5 s later
 void MenuLayer::onQuit()
 {
 	AlertLayer* alert = AlertLayer::create("Quit Game", "Are you sure you want to <cr>quit</c>?", "Cancel", "Yes", 300.f, nullptr, nullptr);
-	alert->setBtn2Callback([](Node*)
+	alert->setBtn2Callback([this](Node*)
 	{
 		GameManager::getInstance()->save();
-		Director::getInstance()->end();
+		runAction(Sequence::create(DelayTime::create(0.5f), CallFunc::create([] { Director::getInstance()->end(); }), nullptr));
 	});
 	alert->show();
+}
+
+// MenuLayer::onAchievements (0x4749d0): AchievementsLayer at z 100, showLayer(false). GD makes it a child of the menu; here
+// it goes in the menu's scene at the same z, where the drop-down's Escape and the menu's keys see it (as OptionsLayer's does)
+void MenuLayer::onAchievements()
+{
+	AchievementsLayer::create()->showLayer();
+}
+
+// MenuLayer::onStats (0x474de0): StatsLayer at z 100, showLayer(false) (in the scene, as onAchievements)
+void MenuLayer::onStats()
+{
+	StatsLayer::create()->showLayer();
+}
+
+// MenuLayer::onNewgrounds (0x475020) + FLAlert_Clicked tag 3, button 2: the Newgrounds audio portal
+void MenuLayer::onNewgrounds()
+{
+	AlertLayer* alert = AlertLayer::create("Newgrounds", "Visit Newgrounds to find awesome music?", "Cancel", "Open", 300.f, nullptr, nullptr);
+	alert->setBtn2Callback([](Node*) { openLink("https://www.newgrounds.com/audio"); });
+	alert->show();
+}
+
+// MenuLayer::showTOS (0x474190): the popup goes in the menu's own scene (FLAlertLayer m_scene = getParent())
+void MenuLayer::showTOS()
+{
+	_showingTOS = false;
+	TOSPopup* popup = TOSPopup::create();
+	popup->_scene = getParent();
+	popup->show();
 }
 
 // MenuLayer::onMyProfile (0x4742c0)
@@ -146,23 +183,26 @@ void MenuLayer::onMyProfile()
 	ProfilePage::create(accountID, true)->show();
 }
 
-// MenuLayer::onGarage (0x474f90): GJGarageLayer in a 0.5 s fade
+// MenuLayer::onGarage (0x474f90): GJGarageLayer in a 0.5 s fade (not while the TOS popup is pending)
 void MenuLayer::onGarage()
 {
+	if (_showingTOS) return;
 	GameManager::getInstance()->_openedGarage = true;
 	Director::getInstance()->replaceScene(TransitionFade::create(0.5f, GarageLayer::scene()));
 }
 
-// MenuLayer::onCreator (0x474f00): CreatorLayer in a 0.5 s fade
+// MenuLayer::onCreator (0x474f00): CreatorLayer in a 0.5 s fade (not while the TOS popup is pending)
 void MenuLayer::onCreator()
 {
+	if (_showingTOS) return;
 	GameManager::getInstance()->_openedCreator = true;
 	Director::getInstance()->replaceScene(TransitionFade::create(0.5f, CreatorLayer::scene()));
 }
 
-// MenuLayer::onPlay (0x474b80): scene enum 8, LevelSelectLayer::scene(0) in a 0.5 s fade
+// MenuLayer::onPlay (0x474b80): scene enum 8, LevelSelectLayer::scene(0) in a 0.5 s fade (not while the TOS popup is pending)
 void MenuLayer::onPlay()
 {
+	if (_showingTOS) return;
 	GameManager::getInstance()->_sceneEnum = 8;
 	Director::getInstance()->replaceScene(TransitionFade::create(0.5f, LevelSelectLayer::scene(0)));
 }
@@ -179,8 +219,9 @@ bool MenuLayer::init()
 	return true;
 }
 
-// MenuLayer::init (2.2091 0x4720c0), in GD's order. Not ported: the Achievements / Stats / Newgrounds buttons (they do
-// nothing), the controller hints, the mod badge, the TOS and first network test prompts, the Google Play sign-in.
+// MenuLayer::init (2.2091 0x4720c0), in GD's order. Not ported: the controller hints, the mod badge (ReportQueuePopup),
+// GameManager m_inMenuLayer, firstNetworkTest (a request with no visible result), the account sync started at the end
+// (GameLevelManager 0x2519c0, the delayed 0x4d42b0), the Google Play sign-in.
 bool MenuLayer::initMenu()
 {
 	AppDelegate::s_menuReady = true;
@@ -234,15 +275,14 @@ bool MenuLayer::initMenu()
 	// the bottom menu: Achievements, Options, Stats (and Newgrounds outside Safe / Offline), 5 apart
 	GDMenu* bottomMenu = GDMenu::create();
 	addChild(bottomMenu);
-	auto unported = [](Node*) {};
-	MenuItemSpriteExtra* achievementsBtn = frameButton("GJ_achBtn_001.png", unported);
+	MenuItemSpriteExtra* achievementsBtn = frameButton("GJ_achBtn_001.png", [this](Node*) { onAchievements(); });
 	bottomMenu->addChild(achievementsBtn);
 	MenuItemSpriteExtra* optionsBtn = frameButton("GJ_optionsBtn_001.png", [this](Node*) { addChild(OptionsLayer::create()); });
 	bottomMenu->addChild(optionsBtn);
-	MenuItemSpriteExtra* statsBtn = frameButton("GJ_statsBtn_001.png", unported);
+	MenuItemSpriteExtra* statsBtn = frameButton("GJ_statsBtn_001.png", [this](Node*) { onStats(); });
 	bottomMenu->addChild(statsBtn);
 	if (!safeMode && !offline)
-		bottomMenu->addChild(frameButton("GJ_ngBtn_001.png", unported));
+		bottomMenu->addChild(frameButton("GJ_ngBtn_001.png", [this](Node*) { onNewgrounds(); }));
 	bottomMenu->setPosition(Vec2(win.width * 0.5f, 45.f));
 	bottomMenu->alignItemsHorizontallyWithPadding(5.f);
 
@@ -333,6 +373,13 @@ bool MenuLayer::initMenu()
 		else if (key == EventKeyboard::KeyCode::KEY_ESCAPE)
 			onQuit();
 	});
+
+	// the Terms of Use notice 0.01 s in while UGV "30" is unset
+	if (!GameStatsManager::getUGV("30"))
+	{
+		_showingTOS = true;
+		runAction(Sequence::create(DelayTime::create(0.01f), CallFunc::create([this] { showTOS(); }), nullptr));
+	}
 
 	// the menu is a MusicDownloadDelegate: a finished news download refreshes the badge; unless Offline it starts the news
 	// check and shows the badge

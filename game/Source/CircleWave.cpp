@@ -1,4 +1,5 @@
 #include "CircleWave.h"
+#include "GameToolbox/rand.h"
 #include "GameToolbox/conv.h"
 #include "axmol/base/Director.h"
 #include "axmol/2d/ActionInstant.h"
@@ -150,7 +151,7 @@ bool Lightning::init(Vec2 strike, Color32 color, float width, float duration, in
 	_color = color;
 	_width = width;
 	_duration = duration;
-	unsigned long long seed = (unsigned long long)rand();   // initWithStrikePoint: seed = rand()
+	unsigned long long seed = (unsigned long long)GameToolbox::crand();   // initWithStrikePoint: seed = rand()
 	drawLightning(Vec2(0.f, 0.f), strike, displacement, 8, seed, _verts);
 	// CCLightning::strike (:34269): runAction(Sequence(Show, FadeOut(duration), CallFunc(strikeFinished))) - the
 	// node opacity fades (cocos2d 2.x FadeOut, first step 0 s), the DrawNode shader multiplies it in (u_alpha)
@@ -185,8 +186,8 @@ ExplodeItemNode* ExplodeItemNode::create(Texture2D* tex, bool texFlippedY)
 	return nullptr;
 }
 
-static float explodeRand() { return (float)(rand() % 32768) / 32767.f; }   // MSVC rand()/32767
-static float explodeRand2() { return (float)rand() / 32767.f; }           // PC: rand()/32767 (Android's rand()*4.6566e-10 is ~0 on MSVC)
+static float explodeRand() { return (float)(GameToolbox::crand() % 32768) / 32767.f; }   // MSVC rand()/32767
+static float explodeRand2() { return (float)GameToolbox::crand() / 32767.f; }           // PC: rand()/32767 (Android's rand()*4.6566e-10 is ~0 on MSVC)
 
 void ExplodeItemNode::createSprites(int countX, int countY, float xVel, float xVar, float yVel, float yVar, float life,
 									float lifeVar, Color startColor, Color endColor, bool noParticles)
@@ -297,7 +298,7 @@ void ExplodeItemNode::update(float dt)
 	}
 }
 
-static float lightRand() { return (float)rand() / 32767.f; }            // PC CCLightFlash::playEffect 0x43546: rand()/32767
+static float lightRand() { return (float)GameToolbox::crand() / 32767.f; }            // PC CCLightFlash::playEffect 0x43546: rand()/32767
 static float lightRand2() { const float r = lightRand(); return r + r - 1.f; }
 
 LightStrip* LightStrip::create(float startW, float endW, float height, float duration, float delay)

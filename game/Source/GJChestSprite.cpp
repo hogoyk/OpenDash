@@ -1,4 +1,5 @@
 #include "GJChestSprite.h"
+#include "GameToolbox/rand.h"
 
 #include <cstdlib>
 
@@ -184,8 +185,8 @@ void GJChestSprite::switchToState(int state, bool instant)
 	shineA->setPosition(0.f, -5.f);
 	shineA->setScale(s * 4.0f);
 	shineA->setColor(shine1);
-	const float dir = (float)std::rand() / 32767.f <= 0.5f ? -1.f : 1.f;
-	shineA->runAction(RepeatForever::create(RotateBy::create(1.0f, (((float)std::rand() / 32767.f) * 0.5f + 0.5f) * 180.f * dir)));
+	const float dir = (float)GameToolbox::crand() / 32767.f <= 0.5f ? -1.f : 1.f;
+	shineA->runAction(RepeatForever::create(RotateBy::create(1.0f, (((float)GameToolbox::crand() / 32767.f) * 0.5f + 0.5f) * 180.f * dir)));
 
 	auto shineB = Sprite::createWithSpriteFrameName("shineBurst_001.png");
 	addChild(shineB, 1);
@@ -193,7 +194,7 @@ void GJChestSprite::switchToState(int state, bool instant)
 	shineB->setPosition(0.f, -5.f);
 	shineB->setScale(s * 3.5f);
 	shineB->setColor(shine2);
-	shineB->runAction(RepeatForever::create(RotateBy::create(1.0f, (((float)std::rand() / 32767.f) * 0.5f + 0.5f) * 180.f * -dir)));
+	shineB->runAction(RepeatForever::create(RotateBy::create(1.0f, (((float)GameToolbox::crand() / 32767.f) * 0.5f + 0.5f) * 180.f * -dir)));
 
 	auto ps = ParticleSystemQuad::create("chestOpened.plist");
 	ps->setAutoRemoveOnFinish(true);

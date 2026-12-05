@@ -1,4 +1,5 @@
 #include "LevelBrowserLayer.h"
+#include "WindowLayout.h"
 #include "RewardUnlockLayer.h"
 #include "GetGJRewards.h"
 #include "GameManager.h"
@@ -65,7 +66,7 @@ ax::Scene* LevelBrowserLayer::scene(GJSearchObject* search)
 {
 	auto root = ax::Scene::create();
 	root->addChild(create(search));
-	return root;
+	return WindowLayout::rebuildable(root, [search] { return LevelBrowserLayer::scene(search); });
 }
 
 LevelBrowserLayer* LevelBrowserLayer::create(GJSearchObject* search)

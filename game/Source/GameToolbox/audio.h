@@ -1,9 +1,12 @@
 #pragma once
 #include <algorithm>
+#include <memory>
 #include <string_view>
 #include <vector>
 
 #include "axmol/audio/AudioEngine.h"
+#include "axmol/base/Director.h"
+#include "axmol/base/Scheduler.h"
 #include "GameManager.h"
 
 // FMODAudioEngine: music and effects go through two channel groups whose volumes are the music / SFX sliders
@@ -88,4 +91,33 @@ namespace GameToolbox
 	// effects follow at once (a level's song has its own gain chain - PlayLayer::setMusicVolume)
 	inline void applyMenuMusicVolume() { applyGroupVolume(musicBases(), GameManager::getInstance()->_bgVolume); }
 	inline void applyEffectsVolume() { applyGroupVolume(effectBases(), GameManager::getInstance()->_sfxVolume); }
+
+	// FMODAudioEngine::fadeMusic (0x655e0): linear ramp from -> to over duration, on the menu music
+	inline void fadeMusic(float duration, float from, float to)
+	{
+		static int target;   // one fade at a time
+		auto scheduler = ax::Director::getInstance()->getScheduler();
+		scheduler->unschedule("od_fadeMusic", &target);
+		auto apply = [](float v) {
+			auto gm = GameManager::getInstance();
+			if (gm->_menuMusicID != -1)
+				ax::AudioEngine::setVolume(gm->_menuMusicID, v * kMusicGain * gm->_bgVolume);
+		};
+		apply(from);
+		if (duration <= 0.f)
+		{
+			apply(to);
+			return;
+		}
+		auto elapsed = std::make_shared<float>(0.f);
+		scheduler->schedule(
+			[=](float dt) {
+				*elapsed += dt;
+				const float t = std::min(*elapsed / duration, 1.f);
+				apply(from + (to - from) * t);
+				if (t >= 1.f)
+					ax::Director::getInstance()->getScheduler()->unschedule("od_fadeMusic", &target);
+			},
+			&target, 0.f, false, "od_fadeMusic");
+	}
 }

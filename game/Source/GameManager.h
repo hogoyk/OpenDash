@@ -131,6 +131,8 @@ public:
 
 	// GameManager::playMenuMusic (:113958): gv 0122 stops the music, else plays getMenuMusicFile unless already playing
 	void playMenuMusic();
+	// 0x276a30: play `file` looped unless it already plays (GD's 1 s fade-in not ported)
+	void fadeInMusic(const std::string& file);
 	// GameManager m_sceneEnum (+0x2bc): where returnToLastScene goes when a level is left
 	int _sceneEnum = 0;
 	// GameManager::returnToLastScene (2.2081 0x189fb0, PlayLayer::onQuit's last call)
@@ -145,5 +147,14 @@ public:
 	int _practiceSongID = 0;
 	// +0x658 m_practicePos / +0x660 m_practiceOpacity: the practice buttons' place and opacity; (0, 0) = default place
 	float _practicePosX = 0.f, _practicePosY = 0.f, _practiceOpacity = 1.f;
+
+	// the editor's custom objects: GD's +0x1d0 CCDictionary, saved as "customObjectDict", key "%i" (-1, -2, ...) -> the
+	// objects' copy string
+	void addNewCustomObject(const std::string& str);   // 0x27ef00: key = min(0, lowest key) - 1
+	std::string stringForCustomObject(int key);         // 0x27f090 ("" when absent)
+	void removeCustomObject(int key);                    // (the dictionary's removeObjectForKey, EditorUI 0x1f5fa0)
+	int reorderKey(int key, bool up);                    // 0x27f1f0: swaps with the previous (up) / next key, returns the new key
+	void switchCustomObjects(int key1, int key2);        // 0x27f2f0
+	std::vector<int> customObjectKeys();                 // allKeys sorted by intValue (qsort 0x2760b0, ascending)
 
 };

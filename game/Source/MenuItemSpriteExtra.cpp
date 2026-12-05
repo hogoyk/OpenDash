@@ -73,7 +73,10 @@ void MenuItemSpriteExtra::selected()
 		getNormalImage()->setColor(Color32(grey, grey, grey));
 	}
 
-	if (_altAnim)
+	if (!_animationEnabled)
+	{
+	}
+	else if (_altAnim)
 	{
 		restartTagged(m_pSprite, EaseInOut::create(MoveTo::create(m_fAnimDuration, _offsetPos), 1.5f));
 	}
@@ -95,7 +98,10 @@ void MenuItemSpriteExtra::unselected()
 	if (_colorEnabled && getNormalImage())
 		getNormalImage()->setColor(Color32::white);
 
-	if (_altAnim)
+	if (!_animationEnabled)
+	{
+	}
+	else if (_altAnim)
 	{
 		restartTagged(m_pSprite, EaseInOut::create(MoveTo::create(m_fAnimDuration, _startPos), 2.0f));
 	}

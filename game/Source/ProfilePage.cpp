@@ -45,6 +45,11 @@
 #include "ProfilePopups2.h"
 #include "ShareCommentLayer.h"
 #include "TextAlertPopup.h"
+#include "AchievementManager.h"
+#include "FriendRequestPopup.h"
+#include "GJFriendRequest.h"
+#include "InboxNet.h"
+#include "ReportPopup.h"
 
 #include <vector>
 
@@ -89,6 +94,8 @@ ProfilePage::~ProfilePage()
 		glm->_commentDelegate = nullptr;
 	if (glm->_commentUploadDelegate == static_cast<GameLevelManager::CommentUploadDelegate*>(this))
 		glm->_commentUploadDelegate = nullptr;
+	if (social->_followDelegate == static_cast<GJSocialManager::FollowDelegate*>(this))
+		social->_followDelegate = nullptr;
 	delete _userScore;
 }
 
@@ -199,23 +206,26 @@ bool ProfilePage::init(int accountID, bool ownProfile)
 	_errorMsg->setVisible(false);
 	_mainLayer->addChild(_errorMsg, 10);
 
-	// follow heart (other people's pages; gv 0218 / 0219 hide it)
+	// follow button (init 0x5508f0; other people's pages, gv 0218 / 0219 hide it): followBtnOn / Off at 1.1, size mult 1.1
 	const bool showHeart = !ownProfile && !gameVar("0218") && !gameVar("0219");
 	if (showHeart)
 	{
 		const bool following = GJSocialManager::getInstance()->isFollowingUser(accountID);   // GameLevelManager::isFollowingUser
-		auto heartSprite = Sprite::createWithSpriteFrameName(following ? "gj_heartOn_001.png" : "gj_heartOff_001.png");
+		auto heartSprite = Sprite::createWithSpriteFrameName(following ? "followBtnOn_001.png" : "followBtnOff_001.png");
+		heartSprite->setScale(1.1f);
 		_heartSprite = heartSprite;
 		_heartBtn = MenuItemSpriteExtra::create(heartSprite, [this](Node* sender) { onFollow(sender); });
-		_heartBtn->setScaleMultiplier(1.1f);
+		_heartBtn->setSizeMult(1.1f);
 		_buttonMenu->addChild(_heartBtn);
 		const Vec2 heartWorld{ cx - 158.0f, cy - 123.0f };
 		_heartBtn->setPosition(_buttonMenu->convertToNodeSpace(heartWorld));
-		// TODO(decomp): 2.209 also shows the text when (score+0x42c == gm[0x85]); not ported
-		_followTxt = Sprite::createWithSpriteFrameName("GJ_followTxt_001.png");
-		_followTxt->setPosition(heartWorld + Vec2(48.0f, -2.0f));
-		_followTxt->setVisible(!following);
-		_mainLayer->addChild(_followTxt, 2);
+		// GJ_followTxt only when not following and (gv 0235 "Hide Mod Buttons" or mod level 0); OpenDash has no mod level (0)
+		if (!following)
+		{
+			_followTxt = Sprite::createWithSpriteFrameName("GJ_followTxt_001.png");
+			_mainLayer->addChild(_followTxt, 2);
+			_followTxt->setPosition(heartWorld + Vec2(48.0f, -2.0f));
+		}
 	}
 
 	// LoadingCircle: the circle draws at the window centre, the node is moved by (0,-53)
@@ -282,14 +292,19 @@ void ProfilePage::getUserInfoFailed(int accountID)
 	if (accountID == _accountID) onUserInfoFailed();
 }
 
-// ProfilePage::userInfoChanged (2.209 0x556030)
-// TODO: the comments-browser reset of a blocked page
+// ProfilePage::userInfoChanged (0x559d80): reload; a blocked user (friend state 2) also loses the posts and the arrows
 void ProfilePage::userInfoChanged(GJUserScore* user)
 {
 	if (!user || user->_accountID != _accountID) return;
 	delete _userScore;
 	_userScore = new GJUserScore(*user);
 	loadPageFromUserInfo(_userScore);
+	if (_userScore->_friendState == 2)
+	{
+		setupCommentsBrowser(nullptr);
+		if (_prevBtn) _prevBtn->setVisible(false);
+		if (_nextBtn) _nextBtn->setVisible(false);
+	}
 }
 
 // ProfilePage::getUserInfoFailed (2.209 0x555fe0): loading off, error text on
@@ -299,7 +314,7 @@ void ProfilePage::onUserInfoFailed()
 	_errorMsg->setVisible(true);
 }
 
-// ProfilePage::loadPageFromUserInfo (2.209 RVA 0x54ee10; rest from the 2.206 IDA body :526056). Every node goes into
+// ProfilePage::loadPageFromUserInfo (0x552b60). Every node goes into
 // m_pageNodes (+0x348) and is removed by the next load.
 void ProfilePage::loadPageFromUserInfo(GJUserScore* userScore)
 {
@@ -320,19 +335,21 @@ void ProfilePage::loadPageFromUserInfo(GJUserScore* userScore)
 	// friend state 2 (blocked): the heart and its text hide and only the action row (FUN_14054e6d0) is built
 	const bool blocked = score._friendState == 2;
 	if (_heartBtn) _heartBtn->setVisible(!blocked);
-	if (_followTxt) _followTxt->setVisible(!blocked && !GJSocialManager::getInstance()->isFollowingUser(_accountID));
+	if (_followTxt) _followTxt->setVisible(!blocked);
 	if (blocked)
 	{
 		addActionButtons(score);
 		return;
 	}
 
-	// 0x54f05c: other user's page, logged in, gv 0241 -> the local following set takes the server's +0x318
+	// 0x552b60: other user's page, logged in, gv 0241 -> the local following set takes the server's +0x318 and the
+	// button follows it
 	auto social = GJSocialManager::getInstance();
 	if (!_ownProfile && GameToolbox::accountID() > 0 && gameVar("0241") && score._isFollowing != social->isFollowingUser(_accountID))
+	{
 		social->setFollowingLocal(_accountID, score._isFollowing);
-	if (!_ownProfile && _heartSprite)
-		setFollowVisual(social->isFollowingUser(_accountID));
+		setFollowVisual(score._isFollowing);
+	}
 
 	addStatRow(score);
 	addIconRow(score);
@@ -430,7 +447,8 @@ void ProfilePage::addCommentHistoryButton(const GJUserScore& score)
 	trackPageNode(item);
 }
 
-// TODO(decomp): the 2.209 onCommentHistory body (InfoLayer::create(nullptr, score, ...)): OpenDash's InfoLayer takes a level only
+// 0x556ad0: InfoLayer::create(nullptr, score) with this page as its alert delegate; not ported (OpenDash's InfoLayer
+// takes a level only)
 void ProfilePage::onCommentHistory()
 {
 }
@@ -737,7 +755,7 @@ void ProfilePage::loadCommentsFailed(const std::string& key)
 	setupCommentsBrowser(nullptr);
 }
 
-// ProfilePage::commentUploadFinished (0x5569a0): the logged-in account's post -> total reset, page 0 reloaded
+// ProfilePage::commentUploadFinished (0x55a6f0): the logged-in account's post -> total reset, page 0 reloaded
 void ProfilePage::commentUploadFinished(int id)
 {
 	if (id != GameToolbox::accountID()) return;
@@ -747,78 +765,94 @@ void ProfilePage::commentUploadFinished(int id)
 	loadPage(0);
 }
 
-// ProfilePage::commentUploadFailed (0x5569f0) / commentDeleteFailed (0x556b30)
-// TODO: GD shows UploadActionPopup's fail message (not ported): a "Failed" TextAlertPopup
-void ProfilePage::commentUploadFailed(int, GameLevelManager::CommentError)
+// ProfilePage::commentUploadFailed (0x55a740): the logged-in account's post, code -1 only
+void ProfilePage::commentUploadFailed(int id, GameLevelManager::CommentError error)
 {
-	if (auto popup = TextAlertPopup::create("Failed", 0.5f, 0.6f, 150)) addChild(popup, 100);
+	if (id != GameToolbox::accountID() || error != GameLevelManager::CommentError::Failed) return;
+	AlertLayer::create("Failed", "Comment upload failed. Please try again later.", "OK", 250.0f, nullptr)->show();
 }
 
-void ProfilePage::commentDeleteFailed(int, int)
+// ProfilePage::commentDeleteFailed (0x55a880): the alert, then the stored comment's m_commentDeleted is cleared and the
+// current page reloads
+void ProfilePage::commentDeleteFailed(int id, int commentID)
 {
-	if (auto popup = TextAlertPopup::create("Failed", 0.5f, 0.6f, 150)) addChild(popup, 100);
+	if (id != GameToolbox::accountID()) return;
+	AlertLayer::create("Failed", "Comment delete failed. Please try again later.", "OK", 250.0f, nullptr)->show();
+	auto stored = const_cast<GameLevelManager::CommentResult*>(GameLevelManager::getInstance()->getStoredLevelComments(_commentKey));
+	if (!stored) return;
+	for (auto& c : stored->comments)
+	{
+		if (c.commentID != commentID) continue;
+		c.commentDeleted = false;
+		loadPage(_page);
+		return;
+	}
 }
 
-// FUN_14054e6d0 (2.209 RVA 0x54e6d0): the friend / message / block / report row of another user's page
-// TODO(decomp): the mod badge (gate reads GameManager +0x428/+0x42c) and the report popup FUN_140553af0
+// 0x5523c0: the friend / message / block / report row of another user's page, centred 12 apart at (cx, cy - 123). The
+// viewer's moderator badge button (GameManager +0x428 mod level, gv 0235) is not ported: OpenDash has no mod level (0).
 void ProfilePage::addActionButtons(const GJUserScore& score)
 {
 	for (auto* item : _actionItems) item->removeFromParent();
 	_actionItems.clear();
 
-	// own page (or the logged-in account's own page): no row (GD returns when the page is the logged-in account)
-	if (_ownProfile || (GameToolbox::accountID() > 0 && GameToolbox::accountID() == _accountID))
+	// own page (or the logged-in account's own page): no row
+	if (_ownProfile || GameToolbox::accountID() == _accountID)
 		return;
 
-	auto addBtn = [this](const char* frame, std::function<void(Node*)> cb) {
-		auto spr = Sprite::createWithSpriteFrameName(frame);
-		spr->setScale(0.75f);
+	auto addBtn = [this](Sprite* spr, std::function<void(Node*)> cb) {
 		auto item = MenuItemSpriteExtra::create(spr, std::move(cb));
-		item->setScaleMultiplier(1.2f);
-		item->setContentSize(spr->getContentSize() * spr->getScale());
+		item->setSizeMult(1.2f);
 		_buttonMenu->addChild(item);
 		_actionItems.push_back(item);
 	};
+	auto frame075 = [](const char* frame) {
+		auto spr = Sprite::createWithSpriteFrameName(frame);
+		spr->setScale(0.75f);
+		return spr;
+	};
 
-	// GD: messages / friend need none of the gv 0218 / 0219 / 0243 hides
-	const bool allowed = !(gameVar("0218") || gameVar("0219") || gameVar("0243"));
-
+	auto blockedSpr = frame075("accountBtn_blocked_001.png");
+	bool addBlock = true;
 	if (score._friendState == 2)
 	{
-		addBtn("accountBtn_unblock_001.png", [this](Node* s) { onUnblock(s); });
+		// key 71 (score +0x31a) set skips the unblock button and offers block instead; OpenDash does not parse key 71
+		addBtn(frame075("accountBtn_unblock_001.png"), [this](Node* s) { onUnblock(s); });
+		addBlock = false;
 	}
 	else
 	{
-		if (score._messageState != 2)
-		{
-			// TODO(decomp): messageState 1 without friendship also needs the GameManager +0x428/+0x42c gate: hidden for now
-			const bool gateOK = !(score._messageState == 1 && score._friendState != 1);
-			if (allowed && gateOK)
-				addBtn("accountBtn_messages_001.png", [this](Node* s) { onMessages(s); });
-		}
+		// gv 0218 / 0219 / 0243 hide messages and friend
+		const bool allowed = !(gameVar("0218") || gameVar("0219") || gameVar("0243"));
+		// message state 1 (friends only) without friendship needs mod level 1 / 2 (0 here)
+		if (score._messageState != 2 && !(score._messageState == 1 && score._friendState != 1) && allowed)
+			addBtn(frame075("accountBtn_messages_001.png"), [this](Node* s) { onMessages(s); });
 
-		if (allowed && (score._friendsState != 1 || score._friendState != 0))
+		if ((score._friendsState != 1 || score._friendState != 0) && allowed)
 		{
 			const char* frame = "accountBtn_requests_001.png";
 			if (score._friendState == 1) frame = "accountBtn_removeFriend_001.png";
 			else if (score._friendState == 3) frame = "accountBtn_pendingRequest_001.png";
 			else if (score._friendState == 4) frame = "accountBtn_pending_001.png";
-			addBtn(frame, [this](Node* s) { onFriendAction(s); });
+			addBtn(frame075(frame), [this](Node* s) { onFriendAction(s); });
 		}
-
-		if (score._modlevel != 1 && score._modlevel != 2)
-			addBtn("accountBtn_blocked_001.png", [this](Node* s) { onBlock(s); });
 	}
+	if (addBlock && score._modlevel != 1 && score._modlevel != 2)
+		addBtn(blockedSpr, [this](Node* s) { onBlock(s); });
 
-	// report button scaled to the blocked button's height * 0.75
-	auto blockedSpr = Sprite::createWithSpriteFrameName("accountBtn_blocked_001.png");
+	// report (0x557840 -> 0xbf270): GJ_reportBtn scaled to 0.75 of the blocked button's height
 	auto reportSpr = Sprite::createWithSpriteFrameName("GJ_reportBtn_001.png");
 	reportSpr->setScale((blockedSpr->getContentSize().height * 0.75f) / reportSpr->getContentSize().height);
-	auto report = MenuItemSpriteExtra::create(reportSpr, [](Node*) {});
-	report->setScaleMultiplier(1.2f);
-	report->setContentSize(reportSpr->getContentSize() * reportSpr->getScale());
-	_buttonMenu->addChild(report);
-	_actionItems.push_back(report);
+	addBtn(reportSpr, [this](Node*) {
+		if (!_userScore || _userScore->_accountID <= 0) return;
+		// a user report: type 0, the accountID, the name, the default reasons
+		ReportInfo info;
+		info.type = 0;
+		info.targetID = _userScore->_accountID;
+		info.nameA = _userScore->_userName;
+		info.reasons = ReportPopup::reasonsForType(0);
+		if (auto popup = ReportPopup::create(info)) popup->show();
+	});
 
 	const auto winSize = Director::getInstance()->getVisibleSize();
 	const float cx = winSize.width * 0.5f;
@@ -828,26 +862,65 @@ void ProfilePage::addActionButtons(const GJUserScore& score)
 	OnlineUI::alignItemsHorisontally(items, 12.0f, origin);
 }
 
-// heart sprite / follow text for following or not (FUN_140553f00: the GD sprite swap)
+// 0x557c50: the follow button's sprite frame (the text is left as it is)
 void ProfilePage::setFollowVisual(bool following)
 {
-	if (_heartSprite) _heartSprite->setSpriteFrame(following ? "gj_heartOn_001.png" : "gj_heartOff_001.png");
-	if (_followTxt) _followTxt->setVisible(!following);
+	if (_heartSprite) _heartSprite->setSpriteFrame(following ? "followBtnOn_001.png" : "followBtnOff_001.png");
 }
 
-// ProfilePage follow heart (2.209 FUN_140553d10)
-// TODO(decomp): the followCreator achievements and the "Following" / "Unfollowed" banners of FUN_140553f80
+// the follow button (0x557a60): needs an account; once the request starts the button shows the new state
 void ProfilePage::onFollow(Node*)
 {
 	if (GameToolbox::accountID() <= 0)
 	{
-		AlertLayer::create("Follow", "You need an <cg>account</c> to follow this user.", "OK", nullptr)->show();
+		AlertLayer::create("Follow", "You need an <cg>account</c> to follow this user.", "OK", 250.0f, nullptr)->show();
 		return;
 	}
 	auto social = GJSocialManager::getInstance();
-	const bool nowFollowing = !social->isFollowingUser(_accountID);
-	social->followUser(_accountID, nowFollowing);
-	setFollowVisual(nowFollowing);
+	const bool following = social->isFollowingUser(_accountID);
+	social->_followDelegate = this;
+	if (social->followUser(_accountID, !following))
+		setFollowVisual(!following);
+}
+
+// FollowDelegate success (0x557cd0): the followCreator achievements (1 / 10 / 25 / 50 followed), then on this page the
+// score's follow flag and follower count, a reload and the "Following" / "Unfollowed" toast
+void ProfilePage::followFinished(int accountID, bool follow)
+{
+	if (follow)
+	{
+		const float n = (float)GJSocialManager::getInstance()->followingCount();
+		if (AchievementManager::percentForAchievement("geometry.ach.followCreator") < 100)
+		{
+			AchievementManager::completedAchievement("geometry.ach.followCreator");
+			AchievementManager::reportAchievementWithID("geometry.ach.followCreator", 100);
+		}
+		const std::pair<const char*, float> steps[] = {
+			{"geometry.ach.followCreator02", 10.f}, {"geometry.ach.followCreator03", 25.f}, {"geometry.ach.followCreator04", 50.f}};
+		for (const auto& [id, need] : steps)
+		{
+			const int percent = (int)std::floor((n / need) * 100.f);
+			if (AchievementManager::percentForAchievement(id) < 100)
+			{
+				if (percent >= 100) AchievementManager::completedAchievement(id);
+				AchievementManager::reportAchievementWithID(id, percent);
+			}
+		}
+	}
+	if (accountID != _accountID || !_userScore) return;
+	_userScore->_isFollowing = follow;
+	_userScore->_followers = std::max(0, _userScore->_followers + (follow ? 1 : -1));
+	loadPageFromUserInfo(_userScore);
+	addChild(TextAlertPopup::create(follow ? "Following" : "Unfollowed", 0.5f, 0.6f, 150, ""), 100);
+}
+
+// FollowDelegate failure (0x558510): the button goes back; "Error" unless GD's global error notice (byte 0x9097d9) is
+// up, which OpenDash does not have
+void ProfilePage::followFailed(int accountID, bool follow)
+{
+	if (accountID != _accountID) return;
+	setFollowVisual(!follow);
+	AlertLayer::create("Error", "Something went wrong, please try again later.", "OK", 250.0f, nullptr)->show();
 }
 
 // FUN_140552dc0 (2.209 0x552dc0): "send messages" needs an account, otherwise the direct-message popup
@@ -887,8 +960,8 @@ void ProfilePage::onUnblock(Node*)
 		[this](Node*) { GJSocialManager::getInstance()->unblockUser(_accountID); })->show();
 }
 
-// FUN_1405530f0 (2.209 0x5530f0): the friend button
-// TODO(decomp): states 0 (friend request), 3 (cancel request) and 4 (accept)
+// 0x556e40: the friend button. 0 = send a request (ShareCommentLayer type 2), 1 = unfriend, 3 = the received request,
+// 4 = the sent request (or a "Cancel friend request" confirm when it is not stored)
 void ProfilePage::onFriendAction(Node*)
 {
 	if (GameToolbox::accountID() <= 0)
@@ -896,8 +969,59 @@ void ProfilePage::onFriendAction(Node*)
 		GJSocialManager::showAccountRequiredAlert("add <cg>friends</c>");
 		return;
 	}
-	if (_userScore && _userScore->_friendState == 1)
+	auto social = GJSocialManager::getInstance();
+	social->_userInfoDelegate = this;
+	if (!_userScore) return;
+	auto openRequest = [this](const std::shared_ptr<GJFriendRequest>& fr, bool sent) {
+		FriendRequestRow row;
+		row.user = *_userScore;
+		row.requestID = fr->_requestID;
+		row.comment = fr->_message;
+		row.timeAgo = fr->_uploadDate;
+		row.isNew = !fr->_isRead;
+		FriendRequestPopup::create(row, sent, fr->_isIgnored)->show();
+	};
+	switch (_userScore->_friendState)
+	{
+	case 0:
+	{
+		auto layer = ShareCommentLayer::create("Friend Request", 140, 2, _accountID, "");
+		// key 19 != 2: "does not accept messages in friend requests" replaces the message box
+		if (_userScore->_friendsState != 2)
+			layer->showNoMessageNotice("<cy>This user does not accept messages in friend requests.</c>");
+		layer->show();
+		break;
+	}
+	case 1:
 		onRemoveFriend();
+		break;
+	case 3:
+		// GD opens the stored request unchecked; nothing opens here when it is not stored
+		_userScore->_newFriendRequest = 0;
+		if (auto fr = social->getStoredFriendRequest(_userScore->_accountID)) openRequest(fr, false);
+		break;
+	case 4:
+		if (auto fr = social->getStoredFriendRequest(_userScore->_accountID))
+		{
+			openRequest(fr, true);
+			break;
+		}
+		{
+			auto alert = AlertLayer::create("Cancel friend request", "Are you sure you want to remove this friend request?",
+				"Back", "Remove", 380.0f, nullptr, [this](Node*) {
+					// FLAlert tag 1: deleteFriendRequests([accountID], sender)
+					auto social = GJSocialManager::getInstance();
+					social->_uploadActionDelegate = this;
+					social->deleteFriendRequests({ _accountID }, true);
+				});
+			if (auto* bs = dynamic_cast<ButtonSprite*>(alert->button2()->getNormalImage()))
+				bs->updateBGImage(GameToolbox::getTextureString("GJ_button_06.png"));
+			alert->show();
+		}
+		break;
+	default:
+		break;
+	}
 }
 
 // FUN_140555290 (2.209 0x555290): "Unfriend" confirm (Back / Unfriend, 380 wide)
@@ -910,16 +1034,15 @@ void ProfilePage::onRemoveFriend()
 		[this](Node*) { GJSocialManager::getInstance()->removeFriend(_accountID); })->show();
 }
 
-// ProfilePage::uploadActionFinished (2.209 0x554f40); unblock (0x29) refreshes the page
-// TODO: the UploadActionPopup success toasts
+// ProfilePage::uploadActionFinished (0x558c90); unblock (0x29) refreshes the page. GD's UploadActionPopup (+0x370) is
+// not ported, so its "User blocked" / "Friend removed" / ... messages never show (GD's no-popup path).
 void ProfilePage::uploadActionFinished(int id, int type)
 {
 	if (id != _accountID) return;
 	if (type == 0x29) onUpdate(nullptr);
 }
 
-// ProfilePage::uploadActionFailed (2.209 0x555140)
-// TODO(decomp): UploadActionPopup::showFailMessage
+// ProfilePage::uploadActionFailed (0x558e90): only the UploadActionPopup's "Failed. Please try again later." (not ported)
 void ProfilePage::uploadActionFailed(int, int)
 {
 }
@@ -1083,14 +1206,38 @@ void ProfilePage::onInfo(Node* sender)
 	AlertLayer::create(title, text, "OK", nullptr)->show();
 }
 
-// ProfilePage::onUpdate (2.209 RVA 0x54df70)
-// TODO(decomp): the own-page 5 s "upd_profile" cooldown and the non-own comment-timer reset
+// ProfilePage::onUpdate (0x551c60). Other pages: drop the a_<id>_* comment pages, empty the posts browser and reload.
+// Own page: a 5 s "upd_profile" cooldown, then the cached posts, both message boxes and both friend-request lists are
+// dropped before the reload. Not ported there: m_userReplies, the stored user lists (0x257e70 types 0 / 1 / 3 / 4) and
+// the loading circle's sprite move.
 void ProfilePage::onUpdate(Node* sender)
 {
 	(void)sender;
+	auto glm = GameLevelManager::getInstance();
+	if (!_ownProfile)
+	{
+		glm->resetCommentTimersForAccountID(_accountID);
+		_loading->setVisible(true);
+		if (_prevBtn) _prevBtn->setVisible(false);
+		if (_nextBtn) _nextBtn->setVisible(false);
+		_updateBtn->setVisible(false);
+		setupCommentsBrowser(nullptr);
+		requestUserInfo();
+		return;
+	}
+	const int left = glm->getTimeLeft("upd_profile", 5.0f);
+	if (left >= 1 && left <= 5)
+		return;
+	glm->makeTimeStamp("upd_profile");
+	glm->resetCommentTimersForAccountID(GameToolbox::accountID());
+	InboxNet::invalidateMessages(true);
+	InboxNet::invalidateMessages(false);
+	auto social = GJSocialManager::getInstance();
+	social->friendRequestWasRemoved(true, false);
+	social->friendRequestWasRemoved(false, false);
+	_errorMsg->setVisible(false);
 	_loading->setVisible(true);
 	_updateBtn->setVisible(false);
-	_errorMsg->setVisible(false);
 	requestUserInfo();
 }
 

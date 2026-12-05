@@ -1,4 +1,5 @@
 #include "OptionsLayer.h"
+#include "GameToolbox/rand.h"
 #include "ButtonSprite.h"
 #include "GameManager.h"
 #include "GameStatsManager.h"
@@ -17,11 +18,19 @@
 #include "ParentalOptionsLayer.h"
 #include "TutorialLayer.h"
 #include "VideoOptionsLayer.h"
+#include "DialogLayer.h"
+#include "SecretLayer.h"
+#include "axmol/2d/Transition.h"
+#include "axmol/base/Director.h"
+#include "axmol/platform/Application.h"
+#include "axmol/scene/Scene.h"
 #include "GameToolbox/getTextureString.h"
 #include "axmol/2d/ActionInstant.h"
 #include "axmol/2d/ActionInterval.h"
 #include "axmol/2d/Label.h"
 #include "axmol/2d/Sprite.h"
+#include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <new>
 
@@ -63,7 +72,7 @@ bool OptionsLayer::init()
 	auto howToPlayBtn = button("How To Play", 130, [](Node*) { TutorialLayer::create()->show(); });
 	auto optionsBtn = button("Options", 130, [](Node*) { GameSettingsLayer::create()->show(); });   // FUN_1404c8a40
 	auto graphicsBtn = button("Graphics", 130, [](Node*) { VideoOptionsLayer::create()->show(); });   // onVideo
-	auto rateBtn = button("Rate", 78, [](Node*) {});   // onRate: opens the Steam recommendation page (not ported)
+	auto rateBtn = button("Rate", 78, [](Node*) { onRate(); });
 	auto parentBtn = button("Parent", 78, [](Node*) { ParentalOptionsLayer::create()->show(); });   // FUN_1404c8a70
 	// onSupport: the Settings drop-down leaves, and OptionsLayer::layerHidden (:360976) then opens SupportLayer
 	auto dropdown = std::make_shared<DropDownLayer*>(nullptr);
@@ -92,7 +101,7 @@ bool OptionsLayer::init()
 	auto gm = GameManager::getInstance();
 
 	// Secret vault lock at the top-right (GD (W - 20, H - 18)): GJ_lock_open once 10 of stat "12" are collected, else a grey lock
-	// with the 10 needed (coin icon 0.5, "10" at 0.4). OptionsLayer::onSecretVault is not ported.
+	// with the 10 needed (coin icon 0.5, "10" at 0.4).
 	auto vaultMenu = GDMenu::create();
 	scrollLayer->addChild(vaultMenu);
 	const bool unlocked = GameStatsManager::getStat("12") >= 10;
@@ -109,7 +118,11 @@ bool OptionsLayer::init()
 		cost->setPosition({lockSize.width * 0.5f - 7.5f, lockSize.height * 0.5f - 21.f});
 		lockSpr->addChild(cost);
 	}
-	auto vault = MenuItemSpriteExtra::create(lockSpr, [](Node*) { /* onSecretVault: SecretVaultLayer not ported */ });
+	// m_lastVaultDialog (+0x298) starts at -1 (this layer does not outlive init: the value lives with the button)
+	auto lastVaultDialog = std::make_shared<int>(-1);
+	auto vault = MenuItemSpriteExtra::create(lockSpr, [dropdown, lastVaultDialog](Node*) {
+		if (*dropdown) onSecretVault(*dropdown, *lastVaultDialog);
+	});
 	vault->setSizeMult(1.5f);
 	vault->setScaleMultiplier(1.5f);   // the decomp writes 1.5 to the item's +372 (m_scaleMultiplier)
 	vaultMenu->addChild(vault);
@@ -150,6 +163,45 @@ bool OptionsLayer::init()
 	*dropdown = dropdownlayer;
 	dropdownlayer->showLayer();
 	return true;
+}
+
+// OptionsLayer::onSecretVault (2.2091 0x4cbd30): below 10 user coins (stat "12") the Guard says one line (a random
+// one 0..10 first, then the next each click, back to the first past the last); else The Vault (SecretLayer) fades in
+void OptionsLayer::onSecretVault(DropDownLayer* layer, int& lastVaultDialog)
+{
+	if (GameStatsManager::getStat("12") >= 10)
+	{
+		Director::getInstance()->replaceScene(TransitionFade::create(0.5f, SecretLayer::scene()));
+		return;
+	}
+	int index;
+	if (lastVaultDialog >= 0)
+		index = lastVaultDialog + 1;
+	else
+		index = (int)roundf((float)(GameToolbox::crand() % 32768) / 32767.f * 10.f);   // MSVC rand()
+	lastVaultDialog = index;
+	if (index > 10)
+	{
+		lastVaultDialog = 0;
+		index = 0;
+	}
+	static const char* const kLines[11] = {"Go away!", "No!", "It's a secret...", "Stop it!", "Not allowed!", "Why u click?",
+										   "Nothing to see here...", "Don't touch!", "Just, stop.", "No one seems to be home.",
+										   "zzzZZZ..."};
+	DialogObject* object = DialogObject::create("The Guard", kLines[index], 1, 1.f, false, Color32(255, 255, 255));
+	DialogLayer* dialog = DialogLayer::createDialogLayer(object, {}, 1);
+	layer->addChild(dialog, 100);
+	const Size win = Director::getInstance()->getVisibleSize();
+	dialog->getMainLayer()->setPosition(Vec2(win.width * 0.5f, win.height * 0.5f));
+	dialog->animateInRandomSide();
+}
+
+// OptionsLayer::onRate (2.2091 0x4cc4f0): the Steam recommendation page; GameManager m_ratedGame (+0x2cc, not saved)
+// and m_hasRatedGame (+0x420, "hasRatedGame") are set
+void OptionsLayer::onRate()
+{
+	Application::getInstance()->openURL("https://store.steampowered.com/recommended/recommendgame/322170");
+	GameManager::getInstance()->set<bool>("hasRatedGame", true);
 }
 
 // OptionsLayer::onMenuMusic (GD 0x4c8820): flips gv 0122; the menu track stops when it is on, plays when it is off

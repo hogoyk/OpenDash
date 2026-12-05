@@ -17,9 +17,11 @@
 #include "GameToolbox/getTextureString.h"
 #include "GameToolbox/log.h"
 #include "GameToolbox/rand.h"
+#include "LevelAreaLayer.h"
 #include "MenuItemSpriteExtra.h"
 #include "MenuLayer.h"
 #include "PlayLayer.h"
+#include "SecretLayer4.h"
 #include "axmol/2d/ActionEase.h"
 #include "axmol/2d/ActionInstant.h"
 #include "axmol/2d/ActionInterval.h"
@@ -600,10 +602,51 @@ void LevelPage::onInfo(Node*)
 	}
 }
 
-// LevelPage::onTheTower (gd-ida-decomp.cpp:337692): NOT PORTED (no DialogLayer / LevelAreaLayer): does nothing.
+// LevelPage::onTheTower 0x445240: first visit (UGV 28 unset) shows Scratch's dialog first
 void LevelPage::onTheTower(Node*)
 {
-	GameToolbox::log("LevelPage::onTheTower: The Tower (LevelAreaLayer / DialogLayer) is not ported");
+	if (GameStatsManager::getUGV("28"))
+	{
+		Director::getInstance()->replaceScene(TransitionFade::create(0.5f, LevelAreaLayer::scene()));
+		GameManager::getInstance()->_sceneEnum = 9;
+		return;
+	}
+	const Color32 white(255, 255, 255, 255);
+	Vector<DialogObject*> lines;
+	lines.pushBack(DialogObject::create("Scratch", "Where do you <cl>think</c> you're going?", 10, 1.f, false, white));
+	lines.pushBack(DialogObject::create("Scratch", "There's nothing over there, that place has been <cr>abandoned</c> for years.",
+										13, 1.f, false, white));
+	lines.pushBack(DialogObject::create("Scratch", "<d010>.<d010>.<d010>.", 8, 1.f, false, white));
+	lines.pushBack(DialogObject::create("Scratch", "We can take a <cg>quick</c> look if you want, <d030>but we can't stay long.",
+										13, 1.f, false, white));
+	lines.pushBack(DialogObject::create("Scratch", "<co>RubRub is always watching.<d010>.<d010>.<d010>.</c>", 12, 1.f, false, white));
+	GameStatsManager::setUGV("28", true);
+	auto dialog = DialogLayer::createDialogLayer(nullptr, lines, 2);
+	if (!dialog)
+		return;
+	dialog->_delegate = this;
+	if (auto running = Director::getInstance()->getRunningScene())
+		running->addChild(dialog, 1000);
+	dialog->setTag(1);
+	dialog->_delegate = this;
+	dialog->_noRemove = true;
+	const Size win = Director::getInstance()->getCanvasSize();
+	dialog->getMainLayer()->setPosition(Vec2(win.width * 0.5f, win.height * 0.5f));
+	dialog->animateInRandomSide();
+}
+
+// LevelPage::dialogClosed 0x446c60: tag 2 = the Gatekeeper opened the gate (UGV "8", the open door frame)
+void LevelPage::dialogClosed(DialogLayer* dialog)
+{
+	if (dialog && dialog->getTag() == 2)
+	{
+		GameStatsManager::setUGV("8", true);
+		if (_secretDoor)
+			if (auto frame = SpriteFrameCache::getInstance()->getSpriteFrameByName("secretDoorBtn2_open_001.png"))
+				_secretDoor->setSpriteFrame(frame);
+	}
+	else if (dialog && dialog->getTag() == 1)
+		onTheTower(nullptr);
 }
 
 // LevelPage::addSecretDoor (gd-ida-decomp.cpp:339922): only with UGV "6"; open with UGV "8", invisible until UGV "7"
@@ -632,8 +675,9 @@ void LevelPage::addSecretDoor()
 	_dynamicObjects.pushBack(_secretDoor);
 }
 
-// LevelPage::onSecretDoor (gd-ida-decomp.cpp:337813): only the reveal (UGV "7") is ported; the Gatekeeper
-// DialogLayer and SecretLayer4 are not.
+// LevelPage::onSecretDoor (2.2091 0x446250): the first tap reveals the door (UGV "7"); then, while UGV "8" is not set,
+// the Gatekeeper asks for the Master Emblem (item 12/4) and opens the gate once it is unlocked (dialogClosed, tag 2);
+// with UGV "8" the Chamber of Time (SecretLayer4) fades in
 void LevelPage::onSecretDoor(Node*)
 {
 	if (s_didClick)
@@ -641,9 +685,37 @@ void LevelPage::onSecretDoor(Node*)
 	if (GameStatsManager::getUGV("7"))
 	{
 		if (GameStatsManager::getUGV("8"))
-			GameToolbox::log("LevelPage::onSecretDoor: SecretLayer4 is not ported");
+		{
+			s_didClick = true;
+			Director::getInstance()->replaceScene(TransitionFade::create(0.5f, SecretLayer4::scene()));
+			return;
+		}
+		const Color32 white(255, 255, 255);
+		Vector<DialogObject*> lines;
+		DialogLayer* dialog = nullptr;
+		if (GameStatsManager::isItemUnlocked(12, 4))
+		{
+			lines.pushBack(DialogObject::create("The Gatekeeper", "The <cp>Master Emblem</c>!", 7, 1.f, true, white));
+			lines.pushBack(DialogObject::create("The Gatekeeper", "Lord <cl>RubRub</c>, I will open the gate for you.", 7, 0.8f, false, white));
+			lines.pushBack(DialogObject::create("The Gatekeeper", "Please, come in.", 7, 1.f, false, white));
+			dialog = DialogLayer::createDialogLayer(nullptr, lines, 2);
+			dialog->_delegate = this;
+			dialog->setTag(2);
+		}
 		else
-			GameToolbox::log("LevelPage::onSecretDoor: the Gatekeeper dialog (DialogLayer) is not ported");
+		{
+			lines.pushBack(DialogObject::create("The Gatekeeper", "Who disturbs my slumber?", 7, 1.f, true, white));
+			lines.pushBack(DialogObject::create("The Gatekeeper", "<cl>RubRub</c> is that you?<d040>\nI cannot see in this light.", 7,
+												1.f, false, white));
+			lines.pushBack(DialogObject::create("The Gatekeeper", "Show me the <cp>Master Emblem</c>,\n<d030>and I will let you pass.", 7,
+												1.f, false, white));
+			dialog = DialogLayer::createDialogLayer(nullptr, lines, 2);
+		}
+		if (auto running = Director::getInstance()->getRunningScene())
+			running->addChild(dialog, 1000);
+		const Size win = Director::getInstance()->getCanvasSize();
+		dialog->getMainLayer()->setPosition(Vec2(win.width * 0.5f, win.height * 0.5f));
+		dialog->animateIn(2);
 		return;
 	}
 	if (!_secretDoor)

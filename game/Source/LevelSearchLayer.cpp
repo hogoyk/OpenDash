@@ -1,4 +1,5 @@
 #include "LevelSearchLayer.h"
+#include "WindowLayout.h"
 
 #include <fmt/format.h>
 
@@ -62,7 +63,7 @@ Scene* LevelSearchLayer::scene(int mode)
 {
 	auto scene = Scene::create();
 	scene->addChild(LevelSearchLayer::create(mode));
-	return scene;
+	return WindowLayout::rebuildable(scene, [mode] { return LevelSearchLayer::scene(mode); });
 }
 
 bool LevelSearchLayer::init(int mode)

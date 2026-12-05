@@ -1,5 +1,6 @@
 // GD's EditLevelLayer, ported from the 2.2091 PC binary.
 #include "EditLevelLayer.h"
+#include "WindowLayout.h"
 #include <algorithm>
 #include <cctype>
 #include <fmt/format.h>
@@ -176,7 +177,7 @@ Scene* EditLevelLayer::scene(GJGameLevel* level)
 {
 	auto scene = Scene::create();
 	scene->addChild(EditLevelLayer::create(level));
-	return scene;
+	return WindowLayout::rebuildable(scene, [level] { return EditLevelLayer::scene(level); });
 }
 
 EditLevelLayer* EditLevelLayer::create(GJGameLevel* level)
@@ -551,7 +552,9 @@ void EditLevelLayer::onEdit()
 }
 
 // EditLevelLayer::onPlay (0x17b0f0): playSound_01 (0.3), the name verified, two frames later the PlayLayer (fade 0.5).
-// The platformer "Load Save" branch is not ported (no saved platformer progress).
+// The "Load Save" branch is not ported: GD asks "There is a <cg>saved</c> <cy>checkpoint</c> for this level..." when the level
+// holds a saved platformer checkpoint (+0x660, save key k128: PlayLayer's whole CheckpointObject serialized and
+// compressed on quit, 0x517f10 / 0x5302f0), which OpenDash's in-memory checkpoints cannot write or load.
 void EditLevelLayer::onPlay()
 {
 	if (_leaving) return;

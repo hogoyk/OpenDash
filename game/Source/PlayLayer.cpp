@@ -1,4 +1,5 @@
 #include <optional>
+#include "AchievementManager.h"
 #include "AlertLayer.h"
 #include "jukebox/JBHooks.h"
 #include "OdPool.h"
@@ -1063,6 +1064,8 @@ void PlayLayer::levelComplete()
 	if (_level && !_replay.active && !ignoreDamage && !_isTestMode)
 	{
 		_level->savePercentage(100, _isPracticeMode);                     // :92779
+		// GameManager::reportPercentageForLevel (0x278580): main / tower level achievements
+		if (_level->_levelType == 1) AchievementManager::reportPercentageForLevel(_level->_levelID, 100, _isPracticeMode);
 		// a platformer run's time becomes the level's record (2.2081 :401420)
 		if (m_platformerMode && !_isPracticeMode) _level->saveNewScore(getPlayTimerMilli(), false);
 		// (:401262) the user coins picked up on a normal-mode run are verified; an editor level whose coins are all verified is
@@ -1087,6 +1090,7 @@ void PlayLayer::levelComplete()
 			}
 			processItems();                                                    // :92844 (coins)
 			GameStatsManager::completedLevel(_level, false);                   // :92846 (stats 3/4/15, 5, 6/28)
+			AchievementManager::checkCoinAchievement(_level);                  // GameStatsManager 0x2e0880
 		}
 		// 2.2091 levelComplete (0x703730): the Death Tracker counts the completion and ends the session order with 100
 		if (!_isPracticeMode && !isEditor() && !dtSpeedChanged())
@@ -1228,7 +1232,7 @@ void PlayLayer::showCompleteText()
 			runAction(Sequence::create(DelayTime::create(i * 0.05f), CallFunc::create([this]() { spawnEndCircle(); }), nullptr));
 		for (int i = 0; i < 10; i++)
 		{
-			const float r = (float)rand() / 32767.f;
+			const float r = (float)GameToolbox::crand() / 32767.f;
 			const float d = std::max(0.f, (r + r - 1.f) * 0.08f + i * 0.15f);
 			runAction(Sequence::create(DelayTime::create(d), CallFunc::create([this]() { spawnFirework(); }), nullptr));
 		}
@@ -1241,9 +1245,9 @@ void PlayLayer::showCompleteText()
 void PlayLayer::spawnFirework()
 {
 	auto ws = Director::getInstance()->getVisibleSize();
-	const float rx = (float)rand() / 32767.f, ry = (float)rand() / 32767.f;
+	const float rx = (float)GameToolbox::crand() / 32767.f, ry = (float)GameToolbox::crand() / 32767.f;
 	const ax::Vec2 p{(ws.width - 50.f) * rx + 50.f, (ws.height - 50.f) * ry + 50.f};
-	const float rr = (float)rand() / 32767.f;
+	const float rr = (float)GameToolbox::crand() / 32767.f;
 	if (auto cw = CircleWave::create(0.5f, _player1->fireColor2(), 10.f, rr * 15.f + 35.f, true, true, 4.f))
 	{
 		cw->setPosition(p);
@@ -1266,7 +1270,12 @@ void PlayLayer::showEndLayer()
 {
 	setGameplayCursor(false);
 	m_pHudLayer->toggleMenuVisibility(false);
-	addWorldChild(EndLevelLayer::create(this));
+	// addChild(EndLevelLayer, 1001) then showLayer(false)
+	if (auto* end = EndLevelLayer::create(this))
+	{
+		m_pHudLayer->addChild(end, 1001);
+		end->showLayer(false);
+	}
 }
 
 int PlayLayer::sectionForPos(float x)
@@ -2781,7 +2790,7 @@ bool PlayLayer::init(GJGameLevel* level, bool useReplay, bool dontCreateObjects)
 	{
 		GDParticleSystem::seedRandom(1ull);
 		GameToolbox::reseedRandom(1u);
-		std::srand(1u);   // (the per-thread CRT rand(): visual-only rolls - shader time, animation picks)
+		GameToolbox::csrand(1u);   // (the per-thread CRT rand(): visual-only rolls - shader time, animation picks)
 	}
 	// tools/visual_compare.py: the reset seed real GD drew for the captured attempt (<OPENDASH_CAPTURE_DIR>/<id>/rng.txt);
 	// GD's resetLevel seeds fast_rand with it (2.2081 :403896), so every reset of the replay reseeds with it
@@ -3145,7 +3154,7 @@ void PlayLayer::finishInit()
 		auto* view = Director::getInstance()->getRenderView();
 		const ax::Size frame = view ? view->getFrameSize() : winSize;
 		_shader.setupShader(frame, winSize);
-		_shader.init((float)((float)std::rand() / ((float)RAND_MAX + 1.f) * 100.f) + 10000.f);
+		_shader.init((float)((float)GameToolbox::crand() / ((float)32767 + 1.f) * 100.f) + 10000.f);
 		_shaderRender.init(frame, winSize);
 	}
 
@@ -5712,6 +5721,8 @@ void PlayLayer::destroyPlayer(PlayerObject* player, GameObject* object)
 		const float oldNormal = _level->_normalPercent, oldPractice = _level->_practicePercent;
 		const int oldOrb = _level->_orbCompletion, oldNp2 = _level->_newNormalPercent2;
 		_level->savePercentage(p, practice);                                   // :93240
+		if (_level->_levelType == 1 && !m_platformerMode)                       // reportPercentageForLevel (0x278580)
+			AchievementManager::reportPercentageForLevel(_level->_levelID, p, practice);
 		progressChanged = oldNormal != _level->_normalPercent || oldPractice != _level->_practicePercent ||
 						  oldOrb != _level->_orbCompletion || oldNp2 != _level->_newNormalPercent2;
 		if (!practice && _level->_stars > 0)                                   // :93264
@@ -11888,7 +11899,7 @@ void PlayLayer::playSFX(EffectGameObject* t)
 	if (sfxID <= 0) return;
 	const std::string path = MusicDownloadManager::getInstance()->existingSFXPath(sfxID);
 	if (path.empty()) MusicDownloadManager::getInstance()->downloadSFX(sfxID);   // (GD: download, then play)
-	auto rnd = [] { return (float)rand() / 32767.f; };   // MSVC rand(), consumed in GD's order
+	auto rnd = [] { return (float)GameToolbox::crand() / 32767.f; };   // MSVC rand(), consumed in GD's order
 	const int sIdx = t->pI(404);
 	float speed = gdPitchForIdx(sIdx);
 	float volume = t->pF(406);
@@ -12295,14 +12306,6 @@ void PlayLayer::exit(bool playQuitSound)
 	{ scenetime::Scope _st("menuLoop music"); GameManager::getInstance()->playMenuMusic(); }
 	if (playQuitSound) GameToolbox::playEffect("quitSound_01.ogg", 0.1f);
 
-	// (the web build: the browser window was resized during the level - the menus behind it were laid out for the old
-	// size; go to a main menu built for the new one)
-	if (AppDelegate::webTakePendingRelayout())
-	{
-		Director::getInstance()->replaceScene(TransitionFade::create(0.5f, MenuLayer::scene()));
-		return;
-	}
-
 	// GameManager::returnToLastScene (2.2081 0x189fb0), by where the level was played from (m_sceneEnum)
 	GameManager::getInstance()->returnToLastScene(getLevel());
 }
@@ -12428,7 +12431,18 @@ void PlayLayer::onQuit()
 	if (perf::path()) perf::dump(_level ? _level->_levelID : 0);   // (OPENDASH_PERFLOG while playing normally: the log at the quit)
 	m_pHudLayer->disableMenu();
 	_isPaused = false;
+	Director::getInstance()->getScheduler()->setTimeScale(1.f);   // PC 0x51b0b0: the scheduler's time scale back to 1
 	exit(false);
+}
+
+// PauseLayer's TimeSpeedControl (PC 0x66dc50 / 0x66ddd0): +0x3560 / +0x3564. GD's applyTimeWarp (every update) puts the
+// time speed on the scheduler and the music speed on the song's pitch once the scheduler's scale differs.
+void PlayLayer::setEditorSpeeds(float timeSpeed, float musicSpeed)
+{
+	_editorTimeSpeed = timeSpeed;
+	_editorMusicSpeed = musicSpeed;
+	_timeSpeedPending = true;
+	if (_songAudioID != -1) AudioEngine::setPitch(_songAudioID, songPitch());
 }
 
 
@@ -12464,6 +12478,29 @@ float PlayLayer::getCurrentPercent() const
 
 // PlayLayer::toggleProgressbar (:91596-91660): bar = "Show Progress Bar" (GameManager +668), percentage = "Show Percentage" (gv 0040);
 // platformer levels show the play time (gv 0145) in the percentage label instead.
+// the window was resized: what init placed for the old screen size follows the new one (the camera, background and
+// gradients read the size every frame)
+void PlayLayer::relayoutForWindow()
+{
+	const auto win = Director::getInstance()->getVisibleSize();
+	if (_glitter) _glitter->setPosVar(Vec2(win.width / 1.8f, win.height * 0.5f));
+	if (_progressGroove) _progressGroove->setPosition({win.width * 0.5f, win.height - 8.f});
+	if (m_pPercentage) m_pPercentage->setPositionY(win.height - 8.f);
+	if (_infoLabel) _infoLabel->setPosition({5.f, win.height - 10.f});
+	if (_progressGroove && m_pPercentage) toggleProgressbar();   // (the label's x)
+	if (m_pHudLayer) m_pHudLayer->relayoutForWindow();
+	// the grounds re-tiled for the new width at the current zoom
+	const float z = cameraZoom();
+	if (_bottomGround) _bottomGround->scaleGround(z);
+	if (_ceiling) _ceiling->scaleGround(z);
+	if (_mg && _mg->m_scale != 0.f) _mg->scaleGround(_mg->m_scale);
+	// the shader target is the GL frame
+	auto* view = Director::getInstance()->getRenderView();
+	const ax::Size frame = view ? view->getFrameSize() : win;
+	_shader.setupShader(frame, win);
+	_shaderRender.reinit(frame, win);
+}
+
 void PlayLayer::toggleProgressbar()
 {
 	auto gm = GameManager::getInstance();

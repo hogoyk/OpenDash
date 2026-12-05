@@ -1,4 +1,5 @@
 #include "GarageLayer.h"
+#include "WindowLayout.h"
 #include <fstream>
 #include <cstdlib>
 
@@ -28,6 +29,7 @@
 #include "GJItemIcon.h"
 #include "GameManager.h"
 #include "GameStatsManager.h"
+#include "ItemInfoPopup.h"
 #include "MenuItemSpriteExtra.h"
 #include "MenuItemToggler.h"
 #include "MenuLayer.h"
@@ -58,7 +60,7 @@ Scene* GarageLayer::scene(bool popSceneWithTransition)
 	auto garage = GarageLayer::create();
 	garage->_popSceneWithTransition = popSceneWithTransition;
 	s->addChild(garage);
-	return s;
+	return WindowLayout::rebuildable(s, [popSceneWithTransition] { return GarageLayer::scene(popSceneWithTransition); });
 }
 
 GarageLayer* GarageLayer::create()
@@ -607,9 +609,12 @@ void GarageLayer::setupSpecialPage()
 void GarageLayer::onSelect(MenuItemSpriteExtra* item, int type)
 {
 	const int id = item->getTag();
-	// GD: a locked icon opens ItemInfoPopup (showUnlockPopup) instead; OpenDash keeps it selectable
+	// GD (0x37fb60): a locked icon opens showUnlockPopup instead; OpenDash keeps it selectable (kLockedSelectable)
 	if (!isIconUnlocked(id, type) && !kLockedSelectable)
+	{
+		showUnlockPopup(id, iconTypeToUnlockType(type));
 		return;
+	}
 
 	auto gm = GameManager::getInstance();
 	setActiveIcon(type, id);
@@ -624,22 +629,35 @@ void GarageLayer::onSelect(MenuItemSpriteExtra* item, int type)
 		gm->_mainSelectedMode = static_cast<IconType>(_iconType);   // +660
 		_playerObject->setScale(_iconType == kJetpack ? 1.5f : 1.6f);
 	}
-	// clicking the selected icon again opens its ItemInfoPopup in GD (not ported)
+	// the selected icon tapped again: showUnlockPopup
+	if (_iconID == id && _selectedIconType == type)
+		showUnlockPopup(id, iconTypeToUnlockType(type));
 	_iconID = id;
 	_selectedIconType = type;
 	gm->save();
 }
 
-// GJGarageLayer::onToggleItem (:332953): locked -> unlock popup (not ported); else flip the item
+// GJGarageLayer::onToggleItem (0x380210): locked -> showUnlockPopup; else flip the item
 void GarageLayer::onToggleItem(MenuItemSpriteExtra* item)
 {
 	const int id = item->getTag();
 	if (!isIconUnlocked(id, kItem))
+	{
+		showUnlockPopup(id, iconTypeToUnlockType(kItem));
 		return;
+	}
 	const bool enabled = !isItemEnabled(12, id);
 	setItemEnabled(12, id, enabled);
 	static_cast<GJItemIcon*>(item->getSprite())->toggleEnabledState(enabled);
 	GameManager::getInstance()->save();
+}
+
+// GJGarageLayer::showUnlockPopup (0x380600): ItemInfoPopup; cube 13 (the "Supporter" icon) is Scratch's dialog in GD
+// whose dialogClosed (0x380fe0) awards geometry.ach.rate with a CurrencyRewardLayer burst: not ported (shows the popup)
+void GarageLayer::showUnlockPopup(int itemID, int unlockType)
+{
+	if (auto popup = ItemInfoPopup::create(itemID, unlockType))
+		popup->show();
 }
 
 // GJGarageLayer::onArrow (:335372): tag 1 = next; below 0 wraps to count / 36, past it to 0

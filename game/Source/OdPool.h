@@ -171,13 +171,13 @@ private:
 		return out;
 	}
 #if defined(__linux__) && !defined(__ANDROID__)
-	// Linux: the workers avoid the physical cores in OPENDASH_POOL_AVOID (core_id numbers, both SMT siblings), default "7,15". Empty = no affinity.
+	// Linux: the workers avoid the physical cores in OPENDASH_POOL_AVOID (core_id numbers, both SMT siblings), default "1,7,15". Empty = no affinity.
 	static const cpu_set_t* avoidMask()
 	{
 		static cpu_set_t set;
 		static const bool have = [] {
 			const char* e = odGetenv("OPENDASH_POOL_AVOID");
-			std::string spec = e ? e : "7,15";
+			std::string spec = e ? e : "1,7,15";
 			std::vector<int> avoid;
 			for (size_t i = 0; i < spec.size();)
 			{

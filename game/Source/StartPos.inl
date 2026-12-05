@@ -84,12 +84,19 @@ void PlayLayer::sortStartPosObjects()
 void PlayLayer::updateTestModeLabel()
 {
 	if (!_testModeLabel) return;
-	const bool show = _usedIgnoreDamage || _activeStartPos != nullptr;
+	const bool show = _usedIgnoreDamage || _speedChanged || _activeStartPos != nullptr || _editorTimeSpeed != 1.f;
 	_testModeLabel->setVisible(show);
 	std::string text;
 	if (_ignoreDamageOn) text = "Ignore Damage";
 	else if (_usedIgnoreDamage) text = "Used Ignore Damage";
 	else if (_activeStartPos) text = "Testmode";
+	// PC 0x505ed0: the time speed (+0x3560) on its own line, or "Used Speed Change" once it is back at 1
+	if (_editorTimeSpeed != 1.f || _speedChanged)
+	{
+		if (!text.empty()) text += "\n";
+		text += (_speedChanged && _editorTimeSpeed == 1.f) ? std::string("Used Speed Change")
+														   : fmt::format("Speed: {:.1f}x", _editorTimeSpeed);
+	}
 	_testModeLabel->setString(text);
 }
 

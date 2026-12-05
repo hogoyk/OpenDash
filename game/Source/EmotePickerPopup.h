@@ -52,7 +52,7 @@ public:
 private:
 	void rebuildRecents();                      // GD FUN_140122740 (@0x122740) list fill from GM "recentEmotes"
 	void layoutGrid();                          // GD FUN_140122b20 (@0x122b20)
-	void refreshButtonOpacity();                // GD FUN_140123110 (@0x123110)
+	void refreshButtonOpacity();                // 0x124640
 	ax::MenuItem* makeEmoteButton(const EmoteInfo* info, int tag);   // GD FUN_140122a40 (@0x122a40)
 
 	GDTextInput* _owner = nullptr;              // GD +0x480

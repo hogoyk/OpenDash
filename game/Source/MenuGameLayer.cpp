@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "AppDelegate.h"
 #include "CircleWave.h"
 #include "GameManager.h"
 #include "GroundLayer.h"
@@ -207,6 +208,15 @@ void MenuGameLayer::tryJump(float)
 // MenuGameLayer::update (:237427). dt * 60 is the 60-scaled step PlayerObject::update expects.
 void MenuGameLayer::update(float dt)
 {
+#if AX_TARGET_PLATFORM == AX_PLATFORM_WIN32 || AX_TARGET_PLATFORM == AX_PLATFORM_LINUX
+	// at most two updates per monitor refresh (the ship tilt and trails break at very high fps)
+	if (_minDt == 0.f)
+		_minDt = 0.5f / (float)std::max(60, AppDelegate::applicationGetRefreshRate());
+	_pendingDt += dt;
+	if (_pendingDt < _minDt) return;
+	dt = _pendingDt;
+	_pendingDt = 0.f;
+#endif
 	const auto dir = Director::getInstance();
 	const float W = dir->getVisibleSize().width;
 	const float bottom = dir->getVisibleOrigin().y;
@@ -219,6 +229,7 @@ void MenuGameLayer::update(float dt)
 
 	// PlayerObject::update re-asserts "holding" for a bot past x = 500; undo it so tryJump alone decides the
 	// press, keeping a ball's own flip release
+	player->_shipRotRef = player->getPosition();
 	const bool preBuf = player->_jumpBuffered, preHold = player->m_bIsHolding, preFlip = player->isGravityFlipped();
 	player->update(step);
 	if (player->getPositionX() >= 500.f)

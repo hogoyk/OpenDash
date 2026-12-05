@@ -6,6 +6,7 @@
 
 #include "AlertLayer.h"
 #include "ButtonSprite.h"
+#include "CCSpriteGrayscale.h"
 #include "GDMenu.h"
 #include "GDTextInput.h"
 #include "GJUserScore.h"
@@ -29,9 +30,42 @@ USING_NS_AX;
 
 namespace
 {
-	// Tab order used by the tab row (FUN_140211560 creates Friends, Following, Muted, Blocked).
-	const int kTabTypes[] = {0, 3, 4, 1};
-	const char* kTabLabels[] = {"Friends", "Following", "Muted", "Blocked"};
+	// the tab column of init 0x213620: types 0, 1, 3, 4 (0x8367a0) top to bottom
+	const int kTabTypes[] = {0, 1, 3, 4};
+
+	const char* tabFrame(int type)
+	{
+		switch (type)
+		{
+			case 1: return "threadBtn_blockOn_001.png";
+			case 3: return "threadBtn_followOn_001.png";
+			case 4: return "threadBtn_muteOn_001.png";
+			default: return "threadBtn_friendOn_001.png";
+		}
+	}
+
+	// 0x6c4d0(frame, on, colour): child 1 = the sprite, child 2 = its grey copy (opacity 215, the colour, luminance
+	// 0.2415 / 0.828 / 0.0805); one of the two shows
+	Node* createTabNode(const char* frame, bool on, Color32 colour)
+	{
+		auto onSpr = Sprite::createWithSpriteFrameName(frame);
+		auto offSpr = CCSpriteGrayscale::createWithSpriteFrameName(frame);
+		offSpr->setColor(colour);
+		offSpr->setOpacity(215);   // (after the colour: setColor clobbers opacity here)
+		CCSpriteGrayscale::setLuminance(offSpr, 0.2415f, 0.828f, 0.0805f);
+		auto node = Node::create();
+		const Size cs = onSpr->getContentSize();
+		node->setContentSize(cs);
+		onSpr->setPosition(cs * 0.5f);
+		onSpr->setTag(1);
+		node->addChild(onSpr);
+		offSpr->setPosition(cs * 0.5f);
+		offSpr->setTag(2);
+		node->addChild(offSpr);
+		onSpr->setVisible(on);
+		offSpr->setVisible(!on);
+		return node;
+	}
 
 	const char* titleForType(int type)
 	{
@@ -65,7 +99,7 @@ bool FriendsProfilePage::init(int type)
 	const auto winSize = Director::getInstance()->getVisibleSize();
 	const float cx = winSize.width * 0.5f, cy = winSize.height * 0.5f;
 
-	// panel: GJ_square01 440 x 290 centred (FUN_140211560 / FRequestProfilePage::init)
+	// panel: GJ_square01 440 x 290 centred
 	auto bg = ui::Scale9Sprite::create(GameToolbox::getTextureString("GJ_square01.png"));
 	bg->setContentSize({440.f, 290.f});
 	bg->setPosition({cx, cy});
@@ -105,7 +139,7 @@ bool FriendsProfilePage::init(int type)
 	_mainLayer->addChild(_loading, 10);
 
 
-	// buttons: back (top-left, sizeMult 1.6), update (bottom-right, sizeMult 1.5), blocked (top-right, Friends only)
+	// buttons (init 0x213620): back (top-left, sizeMult 1.6), update (bottom-right, sizeMult 1.5)
 	_buttonMenu = GDMenu::create();
 	_buttonMenu->setPosition(Vec2::zero);
 	_mainLayer->addChild(_buttonMenu, 30);
@@ -121,15 +155,6 @@ bool FriendsProfilePage::init(int type)
 	updateBtn->setSizeMult(1.5f);
 	_buttonMenu->addChild(updateBtn);
 	updateBtn->setPosition(_buttonMenu->convertToNodeSpace({cx + 220.f - 10.f, cy - 145.f + 10.f + 1.f}));
-
-	if (type == 0)
-	{
-		auto blockedBtn = MenuItemSpriteExtra::create(
-			Sprite::createWithSpriteFrameName("accountBtn_blocked_001.png"),
-			[this](Node* s) { onBlocked(s); });
-		_buttonMenu->addChild(blockedBtn);
-		blockedBtn->setPosition(_buttonMenu->convertToNodeSpace({cx + 220.f - 10.f, cy + 145.f - 10.f}));
-	}
 
 	setupTabs();
 
@@ -150,24 +175,28 @@ bool FriendsProfilePage::init(int type)
 	return true;
 }
 
+// init 0x213620: a 0x6c4d0 node per type (colour (240, 240, 240)), tag = type, size mult 1.2, at
+// (cx - 220 + 26, cy + 68 - 37 i); a tap runs onBlocked (0x216fa0). Later calls only flip the on / off children.
 void FriendsProfilePage::setupTabs()
 {
-	// 4 tab buttons; the selected tab uses GJ_button_02, the others GJ_button_05
-	// TODO(decomp): the tab row geometry of FUN_140211560 is approximated (unresolved CCPoint constants).
 	const auto winSize = Director::getInstance()->getVisibleSize();
 	const float cx = winSize.width * 0.5f, cy = winSize.height * 0.5f;
-	const std::string bigFont = GameToolbox::getTextureString("bigFont.fnt");
-	_tabButtons.clear();
 	for (int i = 0; i < 4; i++)
 	{
-		const bool selected = kTabTypes[i] == _type;
-		auto spr = ButtonSprite::create(kTabLabels[i], 80, 0, 0.6f, false, bigFont,
-			GameToolbox::getTextureString(selected ? "GJ_button_02.png" : "GJ_button_05.png"), 24.f);
 		const int tabType = kTabTypes[i];
-		auto btn = MenuItemSpriteExtra::create(spr, [this, tabType](Node*) { onSwitchTab(tabType); });
+		if (i < (int)_tabNodes.size() && _tabNodes[i])
+		{
+			if (auto on = _tabNodes[i]->getChildByTag(1)) on->setVisible(tabType == _type);
+			if (auto off = _tabNodes[i]->getChildByTag(2)) off->setVisible(tabType != _type);
+			continue;
+		}
+		Node* node = createTabNode(tabFrame(tabType), tabType == _type, Color32(240, 240, 240));
+		_tabNodes.push_back(node);
+		auto btn = MenuItemSpriteExtra::create(node, [this](Node* s) { onBlocked(s); });
+		btn->setTag(tabType);
 		btn->setSizeMult(1.2f);
 		_buttonMenu->addChild(btn);
-		btn->setPosition(_buttonMenu->convertToNodeSpace({cx + (i - 1.5f) * 88.f, cy + 88.f}));
+		btn->setPosition(_buttonMenu->convertToNodeSpace({(cx - 220.f) + 26.f, (cy + 68.f) - (float)(37 * i)}));
 		_tabButtons.push_back(btn);
 	}
 }
@@ -218,16 +247,25 @@ void FriendsProfilePage::setupUsersBrowser(const std::vector<GJUserScore>& users
 			row++, 340.f, 60.f);
 		cell->onViewProfile = [](const GJUserScore& s) { ProfilePage::create(s._accountID, false)->show(); };
 		cell->onSendMessage = [](const GJUserScore& s) { NewThreadPopup::openDirectMessage(s._accountID, s._userName); };
+		// 0x558fe0: "Unfriend" (Back / Unfriend on GJ_button_06, 380)
 		cell->onRemoveFriend = [this](const GJUserScore& s) {
-			// GD confirm: "Are you sure you want to <cl>remove</c> <cy>%s</c>?" (TODO(decomp): exact text)
-			auto alert = AlertLayer::create("Remove Friend", "Are you sure you want to remove this friend?",
-				"Cancel", "Remove", [](Node*) {}, [s](Node*) { GJSocialManager::getInstance()->removeFriend(s._accountID); });
+			auto desc = "Are you sure you want to <cr>remove</c> <cy>" + s._userName +
+						"</c> from your friends list?\nYour <cl>direct messages</c> with them will close.";
+			auto alert = AlertLayer::create("Unfriend", desc, "Back", "Unfriend", 380.f,
+				[](Node*) {}, [s](Node*) { GJSocialManager::getInstance()->removeFriend(s._accountID); });
+			if (alert->button2())
+				if (auto* bs = dynamic_cast<ButtonSprite*>(alert->button2()->getNormalImage()))
+					bs->updateBGImage(GameToolbox::getTextureString("GJ_button_06.png"));
 			alert->show();
 		};
+		// 0x215cc0: "Unblock user" (Back / Unblock on GJ_button_05, 300)
 		cell->onUnblock = [this](const GJUserScore& s) {
 			auto desc = std::string("Are you sure you want to <cl>unblock</c> <cy>") + s._userName + "</c>?";
-			auto alert = AlertLayer::create("Unblock user", desc, "Cancel", "Unblock",
+			auto alert = AlertLayer::create("Unblock user", desc, "Back", "Unblock", 300.f,
 				[](Node*) {}, [s](Node*) { GJSocialManager::getInstance()->unblockUser(s._accountID); });
+			if (alert->button2())
+				if (auto* bs = dynamic_cast<ButtonSprite*>(alert->button2()->getNormalImage()))
+					bs->updateBGImage(GameToolbox::getTextureString("GJ_button_05.png"));
 			alert->show();
 		};
 		view->pushBackCustomItem(cell);
@@ -237,8 +275,8 @@ void FriendsProfilePage::setupUsersBrowser(const std::vector<GJUserScore>& users
 
 	_list = createSocialListFrame(view, 340.f, 180.f);
 	_mainLayer->addChild(_list, 5);
-	// TODO(decomp): list frame position (GJCommentListLayer at -170,-22.5 relative to the centre in ProfilePage) - approximated.
-	_list->setPosition({cx - 170.f, cy - 110.f});
+	// init 0x213620: the GJCommentListLayer (340 x 180) at ((winW - 340) / 2, winH / 2 - 100)
+	_list->setPosition({cx - 170.f, cy - 100.f});
 }
 
 void FriendsProfilePage::reloadList()
@@ -259,19 +297,22 @@ void FriendsProfilePage::onUpdate(Node*)
 	GJSocialManager::getInstance()->getUserList(_type);
 }
 
-void FriendsProfilePage::onBlocked(Node*)
+// onBlocked 0x216fa0: a tap on another tab (sender tag = its type) swaps to that type
+void FriendsProfilePage::onBlocked(Node* sender)
 {
-	// FriendsProfilePage::onBlocked opens the Blocked tab of a new page
-	close();
-	// TODO: FriendsProfilePage::create(1)->show() once the caller provides the parent scene
+	if (sender)
+		onSwitchTab(sender->getTag());
 }
 
 void FriendsProfilePage::onSwitchTab(int type)
 {
 	if (type == _type)
 		return;
-	// The page is rebuilt for the new tab (the GD code swaps the list in place; the content is the same).
+	// GD (0x216fa0) shows a new page of that type; this swaps title, tabs and list in place
 	_type = type;
+	_title->setString(titleForType(type));
+	GameToolbox::limitLabelWidth(_title, 185.f, 0.8f, 0.f);
+	setupTabs();
 	showLoading(true);
 	if (_list)
 	{

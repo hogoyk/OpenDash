@@ -36,6 +36,7 @@ class PlayerObject : public GameObject
 	friend class VisualCapture;
 	friend class K1Export;   // tools/k1 printer-game export (K1Export.cpp)
 	friend struct CheckpointAccess;   // practice checkpoints (LevelCheckpoint.inl)
+	friend class MenuGameLayer;      // the menu bot sets +2024 itself
   private:
 	void updateWaveTrail();            // per-frame trail upkeep (head point, pulse, culling)
 	void activateWaveStreak();         // GD activateStreak: arm + reseed the trail

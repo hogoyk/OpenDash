@@ -1,4 +1,5 @@
 #include "GauntletLayer.h"
+#include "WindowLayout.h"
 
 #include <algorithm>
 #include <chrono>
@@ -133,7 +134,7 @@ ax::Scene* GauntletLayer::scene(int gauntletID)
 {
 	auto scene = ax::Scene::create();
 	scene->addChild(GauntletLayer::create(gauntletID));
-	return scene;
+	return WindowLayout::rebuildable(scene, [gauntletID] { return GauntletLayer::scene(gauntletID); });
 }
 
 GauntletLayer* GauntletLayer::create(int gauntletID)

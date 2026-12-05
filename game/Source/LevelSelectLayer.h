@@ -21,6 +21,7 @@ class LevelSelectLayer : public ax::Layer, public BoomScrollLayerDelegate, publi
 public:
 	static ax::Scene* scene(int page);
 	static LevelSelectLayer* create(int page);
+	int currentPage() const;   // the page shown, 0..23
 	bool init(int page);
 	~LevelSelectLayer() override;
 

@@ -22,7 +22,7 @@ namespace ax
 	}
 }
 
-// GD FriendPickerPopup ("Select Users", 2.209 init FUN_1400e5c70): frame FUN_1400c1f40 (260 x 340), table
+// GD FriendPickerPopup ("Select Users", 2.2091 init 0xe6c60): frame FUN_1400c1f40 (260 x 340), table
 // FUN_1400c23f0 (310 wide, rows 40 high).
 class FriendPickerPopup : public PopupLayer
 {
@@ -79,6 +79,7 @@ private:
 	bool _searching = false;                          // GD +0x338: showing network search results
 	bool _selectAllOn = false;                        // GD +0x360
 	bool _done = false;
+	bool _touched = false;   // a pick was toggled (outside add mode a close then hands the picks over)
 	std::string _query;                               // search text filter (GD +0x350)
 
 	GDTextInput* _input = nullptr;                    // GD +0x368

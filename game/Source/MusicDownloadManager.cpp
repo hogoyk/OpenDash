@@ -136,6 +136,7 @@ std::vector<GJLinkObject> gdlinks::songLinks(const SongInfo& s)
 {
 	std::vector<GJLinkObject> v;
 	parseLinkRows(s.songLinks, v);
+	v.insert(v.end(), s.extraLinks.begin(), s.extraLinks.end());
 	if ((unsigned)(s.songID - 1) < 9999999u && std::none_of(v.begin(), v.end(), [](const GJLinkObject& l) { return l.type == 2; }))
 	{
 		GJLinkObject l;
@@ -313,9 +314,16 @@ void MusicDownloadManager::saveSongInfosSoon()
 
 const SongInfo* MusicDownloadManager::getSongInfoObject(int songID) const
 {
+	// 0x484480: the stored object, else (ids above 10000000) the music library's
 	auto it = _songs.find(songID);
 	if (it == _songs.end())
-		return nullptr;
+	{
+		if (songID <= 10000000)
+			return nullptr;
+		it = _library.find(songID);
+		if (it == _library.end())
+			return nullptr;
+	}
 	SongInfo& shown = _displaySongs[songID];
 	shown = it->second;
 	// JBMusicDownloadManager::getSongInfoObject
@@ -551,6 +559,7 @@ void MusicDownloadManager::requestCustomContentURL()
 			if (str && str->rfind("http", 0) == 0)
 			{
 				self->_customContentURL = *str;
+				self->musicActionFinished(2);   // onGetCustomContentURLCompleted 0x48b8c0
 				for (int id : pending) self->downloadCustomSong(id);
 				for (int id : pendingSFX) { self->_sfxRequested.erase(id); self->downloadSFX(id); }
 				// onGetCustomContentURLCompleted (0x4886d0): a news check that waited for the URL runs now
@@ -561,6 +570,7 @@ void MusicDownloadManager::requestCustomContentURL()
 				}
 				return;
 			}
+			self->musicActionFailed(2);
 			for (int id : pending)
 				for (auto& [_, l] : std::map<void*, Listener>(self->_listeners))
 					if (l.downloadFailed) l.downloadFailed(id, 0);

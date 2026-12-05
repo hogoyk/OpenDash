@@ -1,4 +1,5 @@
 #include "ChallengesPage.h"
+#include "GameToolbox/rand.h"
 
 #include <chrono>
 #include <cmath>
@@ -206,9 +207,9 @@ ChallengeItemPtr GJChallengeItem::create(int type, int goal, int reward, int id,
 	item->type = type;
 	item->id = id;
 	item->name = name;
-	item->goalStart = (int)(((float)std::rand() / 32767.0f) * 1000.0f);
+	item->goalStart = (int)(((float)GameToolbox::crand() / 32767.0f) * 1000.0f);
 	item->goalCur = item->goalStart + goal;
-	item->rewardStart = (int)(((float)std::rand() / 32767.0f) * 1000.0f);
+	item->rewardStart = (int)(((float)GameToolbox::crand() / 32767.0f) * 1000.0f);
 	item->rewardCur = item->rewardStart + reward;
 	return item;
 }

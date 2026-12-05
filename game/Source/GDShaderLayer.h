@@ -28,6 +28,7 @@
 #include "axmol/2d/RenderTexture.h"
 #include "axmol/2d/Sprite.h"
 #include "axmol/base/Director.h"
+#include "axmol/base/Scheduler.h"
 #include "axmol/math/Vec2.h"
 #include "axmol/renderer/ProgramManager.h"
 #include "axmol/renderer/Renderer.h"
@@ -4596,6 +4597,27 @@ struct GDShaderRenderer
 		// GD's effect positions are in GL render-texture space (v = 0 at the bottom); an unflipped RT (Vulkan) runs v top-down
 		const float flip = rt->getSprite()->isFlippedY() ? 0.f : 1.f;
 		if (const auto loc = ps->getUniformLocation("_odFlipY")) ps->setUniform(loc, &flip, sizeof(float));
+	}
+	// a new target for another window size; the old one may still be drawn by frames in flight, so it goes a second later
+	void reinit(ax::Size frame, ax::Size winSize)
+	{
+		if (sprite || rt)
+		{
+			static int s_key = 0;
+			auto* oldSprite = sprite;
+			auto* oldRt = rt;
+			ax::Director::getInstance()->getScheduler()->schedule(
+				[oldSprite, oldRt](float) {
+					if (oldSprite) oldSprite->release();
+					if (oldRt) oldRt->release();
+				},
+				&s_key, 0.f, 0, 1.f, false, "odShaderRt" + std::to_string(++s_key));
+		}
+		sprite = nullptr;
+		rt = nullptr;
+		ps = nullptr;
+		ok = false;
+		init(frame, winSize);
 	}
 	~GDShaderRenderer()
 	{

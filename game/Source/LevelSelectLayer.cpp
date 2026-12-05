@@ -1,4 +1,5 @@
 #include "jukebox/JBHooks.h"
+#include "WindowLayout.h"
 #include "LevelSelectLayer.h"
 
 #include <algorithm>
@@ -39,8 +40,10 @@ static constexpr float kGroundLayerTop = 0.f;
 Scene* LevelSelectLayer::scene(int page)
 {
 	auto scene = Scene::create();
-	scene->addChild(LevelSelectLayer::create(page));
-	return scene;
+	auto layer = LevelSelectLayer::create(page);
+	scene->addChild(layer);
+	// (rebuilt at the page it shows then)
+	return WindowLayout::rebuildable(scene, [layer] { return LevelSelectLayer::scene(layer->currentPage()); });
 }
 
 LevelSelectLayer* LevelSelectLayer::create(int page)
@@ -302,6 +305,12 @@ Color32 LevelSelectLayer::getColorValue(int page1, int page2, float progress)
 	const float inv = 1.f - m;
 	auto ch = [&](uint8_t c1, uint8_t c2) { return (uint8_t)(int)((float)c1 * inv + (float)c2 * m); };
 	return Color32(ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b), 255);
+}
+
+int LevelSelectLayer::currentPage() const
+{
+	const int p = _scrollLayer ? _scrollLayer->_page % kPageCount : 0;
+	return p < 0 ? p + kPageCount : p;
 }
 
 // LevelSelectLayer::scrollLayerMoved (:338460): page = -x / W (wrapped by 24), m_scrolls = floor(page); background =

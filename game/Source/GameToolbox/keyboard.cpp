@@ -5,6 +5,7 @@
 #include <functional>
 #include <algorithm>
 #include <axmol/base/Director.h>
+#include <axmol/scene/Scene.h>
 #include <axmol/base/EventDispatcher.h>
 
 USING_NS_AX;
@@ -17,10 +18,16 @@ void GameToolbox::onKeyDown(bool equalZOrder, ax::Node* node, const std::functio
 	if (!node)
 		return;
 
+	// a scene listening for itself: its own children are all there now, so anything later above them (a popup) takes the keys
+	const int ownTop = dynamic_cast<Scene*>(node) ? getHighestChildZ(node) : 0;
 	auto* listener = EventListenerKeyboard::create();
-	listener->onKeyPressed = [equalZOrder, node, callback](KeyboardEvent* event) {
-		if (equalZOrder && getHighestChildZ(Director::getInstance()->getRunningScene()) != node->getLocalZOrder())
-			return;
+	listener->onKeyPressed = [equalZOrder, node, ownTop, callback](KeyboardEvent* event) {
+		if (equalZOrder)
+		{
+			Scene* running = Director::getInstance()->getRunningScene();
+			if (node == running ? getHighestChildZ(running) > ownTop : getHighestChildZ(running) != node->getLocalZOrder())
+				return;
+		}
 		callback(event->getKeyCode(), event);
 	};
 	Director::getInstance()->getEventDispatcher()->addEventListenerWithSceneGraphPriority(listener, node);

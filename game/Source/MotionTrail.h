@@ -41,4 +41,5 @@ public:
 private:
 	// the point the stored points and vertices are relative to; the node sits there
 	ax::Vec2 _origin{0.f, 0.f};
+	void placeNode(const ax::Vec2& p);
 };

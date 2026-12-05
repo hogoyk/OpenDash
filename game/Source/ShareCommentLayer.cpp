@@ -11,6 +11,7 @@
 #include "InfoAlertButton.h"
 #include "EmoteSprite.h"
 #include "EmotePickerPopup.h"
+#include "TextArea.h"
 #include <fmt/format.h>
 #include "axmol/2d/Sprite.h"
 #include "axmol/base/Director.h"
@@ -316,6 +317,18 @@ void ShareCommentLayer::onEmote(ax::Node*)
 		_picker->show();
 }
 
+void ShareCommentLayer::showNoMessageNotice(const std::string& text)
+{
+	_input->setVisible(false);
+	_input->setTouchEnabled(false);
+	if (_emoteItem) _emoteItem->setVisible(false);
+	if (_descText) _descText->setVisible(false);
+	auto area = TextArea::create(text, "chatFont.fnt", 1.f, ((_input->getInputWidth() - 40.f) * 1.1f) / 0.8f, {0.5f, 0.5f}, 20.f);
+	area->setScale(0.8f);
+	area->setPosition(_input->getPosition());
+	_mainLayer->addChild(area, 2);
+}
+
 void ShareCommentLayer::emotePickerClosed(EmotePickerPopup* picker)
 {
 	if (_picker == picker)
@@ -334,8 +347,8 @@ void ShareCommentLayer::onClose(ax::Node*)
 	close();
 }
 
-// ShareCommentLayer::onShare (2.209 0x62b6d0). Types 4 / 5 / 9 go to the layer's delegate (not ported); a comment's
-// result goes to GameLevelManager's comment-upload delegate (the page behind), and the layer closes regardless.
+// ShareCommentLayer::onShare (0x62f470). A comment's result goes to GameLevelManager's comment-upload delegate (the page
+// behind), and the layer closes regardless.
 void ShareCommentLayer::onShare(ax::Node*)
 {
 	const std::string text = _input ? _input->getString() : std::string();
@@ -353,17 +366,14 @@ void ShareCommentLayer::onShare(ax::Node*)
 			return;
 		}
 	}
-	else if (type == 4 || type == 5 || type == 9)
-	{
-		// TODO(decomp): the delegate (+0x338) gets (text, layer) - list description / list name callers not ported
-	}
+	// type 3 (GJMultiplayerManager::uploadComment), 4 / 5 / 9 (the delegate +0x338 gets the text) and 6 / 7 / 8
+	// (uploadComment with that cType) not ported: no OpenDash screen opens them
 	else if (!text.empty())
 	{
-		if (type == 0 || type == 7)
+		if (type == 0)
 			GameLevelManager::getInstance()->uploadLevelComment(targetID, text, percent ? percentValue : 0);
 		else if (type == 1)
 			GameLevelManager::getInstance()->uploadAccountComment(text);
-		// TODO(decomp): types 6 / 8 (uploadComment cType 6 / 8 with the id) - their callers are not ported
 	}
 	if (_input)
 		_input->detach();

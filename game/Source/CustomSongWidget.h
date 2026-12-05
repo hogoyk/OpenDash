@@ -9,6 +9,7 @@
 
 #include "axmol/scene/Node.h"
 #include "jukebox/JBEvents.h"
+#include "CustomSongDelegate.h"
 
 class MenuItemSpriteExtra;
 
@@ -31,7 +32,24 @@ class CustomSongWidget : public ax::Node
 public:
 	// songID > 0: a custom (Newgrounds / library) song; otherwise the official track `officialID`
 	static CustomSongWidget* create(int songID, int officialID);
+	// 0x169060 with GD's flags (the song is SongInfoObject::create(songID): the stored / library object, else "Unknown").
+	// CustomSongLayer (1,1,1,0,0,0,0,0,0), CustomSongCell (1,1,0,0,0,0,0,0,0), SongSelectNode (0,1,0,0,1,0,0,0,0),
+	// CustomMusicCell (1,1,1,0,0,1,cellIdx==1,1,0). isMusicLibrary = the 320x50 library row; noSelect hides the select button.
+	static CustomSongWidget* create(int songID, CustomSongDelegate* delegate, bool showSongSelect, bool showPlayMusic, bool showDownload,
+									bool isRobtopSong, bool hideBackground, bool isMusicLibrary, int noSelect, bool showFavourite, bool unk209b);
 	~CustomSongWidget() override;
+	// updateSongObject (inlined): show another song
+	void updateSongObject(int songID);
+	// getSongInfoIfUnloaded 0x16b590
+	void getSongInfoIfUnloaded();
+	int songID() const { return _songID; }
+	// updatePlaybackBtn 0x16c160
+	void updatePlaybackBtn();
+	CustomSongDelegate* _songDelegate = nullptr;   // +0x150
+	// m_playbackDelegate: when set, the play button calls it instead of playing the song itself
+	std::function<void(int songID)> _playbackDelegate;
+	// m_isInCell: onSelect also tells every MusicDownloadManager delegate (songStateChanged)
+	bool _isInCell = false;
 
 	void onDownload();
 	void onMore();
@@ -52,6 +70,38 @@ public:
 
 private:
 	bool init(int songID, int officialID);
+	// the 2.2091 widget (create with GD's flags)
+	bool initGD(int songID, CustomSongDelegate* delegate, bool showSongSelect, bool showPlayMusic, bool showDownload, bool isRobtopSong,
+				bool hideBackground, bool isMusicLibrary, int noSelect, bool showFavourite, bool unk209b);
+	void addListenerGD();
+	void positionInfoObjectsGD();
+	void updateSongInfoGD2091();
+	void updateDownloadProgressGD(float dt);
+	void startDownloadGD();
+	void onDownloadGD();
+	void onSelect();
+	void onPlayback();
+	void onFavourite();
+	void onDeleteGD2091();
+	void deleteSongGD();
+	void onGetSongInfoGD();
+	void updateErrorGD(int error);
+	void showErrorGD(bool fast);
+	void setLabelWidth(ax::Label* label, float width, float scale);
+	bool _gd = false;
+	bool _showSelect = false;      // +0x1f0
+	bool _showPlay = false;
+	bool _showDownload = false;
+	bool _library = false;         // +0x1f5
+	bool _favourite = false;       // +0x1f6
+	bool _infoRequested = false;   // +0x1f3 m_isNotDownloading: the info is fetched, the download follows
+	bool _waitingLibraryURL = false;   // m_hasLibrarySongs: download once the custom content URL arrives
+	ax::Size _size;
+	MenuItemSpriteExtra* _selectBtn = nullptr;
+	MenuItemSpriteExtra* _playBtn = nullptr;
+	MenuItemSpriteExtra* _heartBtn = nullptr;
+	ax::Sprite* _ncsLogo = nullptr;
+	ax::Node* _bgSpr = nullptr;    // library mode: the dark box behind the error text
 	void updateSongInfo();
 	void updateSongInfoGD();
 	void updateWithMultiAssetsGD(const std::string& songs, const std::string& sfx, int totalBytes);

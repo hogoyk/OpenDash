@@ -6,6 +6,7 @@
 #include <string>
 #include <fmt/format.h>
 
+#include "axmol/2d/Label.h"
 #include "axmol/2d/Sprite.h"
 #include "axmol/2d/SpriteFrameCache.h"
 
@@ -13,6 +14,7 @@
 #include "GameManager.h"
 #include "GameStatsManager.h"
 #include "SimplePlayer.h"
+#include "GameToolbox/conv.h"
 #include "GameToolbox/getTextureString.h"
 
 USING_NS_AX;
@@ -266,8 +268,8 @@ Color32 GJItemIcon::unlockedColorForType(int type)
 }
 
 // GJItemIcon::init (:333782). Unlock types 1,4-9,13,14 (mask 0x31F9) are SimplePlayers; 2/3 (colours) are
-// the tinted player_special_01 swatch (not used by the garage, not ported); the rest are frame sprites.
-bool GJItemIcon::init(int unlockType, int itemID, Color32 color1, Color32 color2, bool dark, bool, bool)
+// the tinted player_special_01 swatch; the rest are frame sprites (items 6-15 are GJPathSprite in GD: not ported here).
+bool GJItemIcon::init(int unlockType, int itemID, Color32 color1, Color32 color2, bool dark, bool, bool noLabel)
 {
 	if (!Node::init())
 		return false;
@@ -305,6 +307,33 @@ bool GJItemIcon::init(int unlockType, int itemID, Color32 color1, Color32 color2
 		player->updatePlayerFrame(itemID, static_cast<IconType>(iconType));
 		player->setColors(color1, color2);
 		child = player;
+	}
+	else if (unlockType == 2 || unlockType == 3)
+	{
+		// 0x383530 colours: player_special_01 tinted with the colour (dark: black, opacity 120), and unless noLabel a
+		// bigFont "1" (main) / "2" (secondary) at its centre, scale 0.5, the same tint
+		auto spr = Sprite::createWithSpriteFrameName("player_special_01_001.png");
+		if (!spr)
+			return false;
+		if (dark)
+		{
+			spr->setColor(Color32(0, 0, 0, 255));
+			spr->setOpacity(120);
+		}
+		else
+		{
+			const Color32 c = GameToolbox::colorForIdx(itemID);
+			spr->setColor(c);
+			if (!noLabel)
+			{
+				auto label = Label::createWithBMFont(GameToolbox::getTextureString("bigFont.fnt"), unlockType == 2 ? "1" : "2");
+				label->setScale(0.5f);
+				label->setColor(c);
+				spr->addChild(label, 1);
+				label->setPosition(spr->getContentSize().width * 0.5f, spr->getContentSize().height * 0.5f);
+			}
+		}
+		child = spr;
 	}
 	else
 	{

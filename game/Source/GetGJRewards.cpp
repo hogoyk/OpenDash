@@ -1,4 +1,5 @@
 #include "GetGJRewards.h"
+#include "GameToolbox/rand.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -45,7 +46,11 @@ namespace
 	// GameStatsManager m_allSpecialChests (in memory only in GD too: createSpecialChestItems / completedDailyLevel fill it)
 	std::map<std::string, ax::RefPtr<GJRewardItem>>& allSpecialChests()
 	{
-		static std::map<std::string, ax::RefPtr<GJRewardItem>> m;
+		static std::map<std::string, ax::RefPtr<GJRewardItem>> m = [] {
+			std::map<std::string, ax::RefPtr<GJRewardItem>> r;
+			GameStatsManager::createSpecialChestItems(r);
+			return r;
+		}();
 		return m;
 	}
 	// GameStatsManager m_rewardItems (in memory: storeRewardState, keyed by the chest type)
@@ -165,7 +170,7 @@ int GJRewardItem::getNextShardType()
 {
 	// (int)(floor((double)((float)rand() / 32767.f) * 10.0) + 1.0): 1..10 -> 1..5, 10..14; anything else (rand() ==
 	// RAND_MAX gives 11) -> 1
-	const double r = std::floor((double)((float)std::rand() / 32767.f) * 10.0);
+	const double r = std::floor((double)((float)GameToolbox::crand() / 32767.f) * 10.0);
 	static const int kFirst[10] = {1, 2, 3, 4, 5, 10, 11, 12, 13, 14};
 	const int k = (int)(r + 1.0);
 	int t = (k >= 1 && k <= 10) ? kFirst[k - 1] : 1;
@@ -395,6 +400,14 @@ namespace GameStatsManager
 		}
 		return item;
 	}
+
+	// m_allSpecialChests->objectForKey / setObject
+	GJRewardItem* specialChestForKey(const std::string& key)
+	{
+		auto it = allSpecialChests().find(key);
+		return it == allSpecialChests().end() ? nullptr : it->second.get();
+	}
+	void setSpecialChestForKey(const std::string& key, GJRewardItem* item) { allSpecialChests()[key] = item; }
 
 	// hasCompletedDailyLevel (0x2e68b0): "d%i" in GS_14 (< 100000) / GS_25 (< 200000) / GS_30
 	bool hasCompletedDailyLevel(int dailyID)

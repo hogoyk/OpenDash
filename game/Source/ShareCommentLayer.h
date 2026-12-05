@@ -12,8 +12,9 @@
 class GDTextInput;
 class MenuItemSpriteExtra;
 
-// GD 2.209 ShareCommentLayer (create 0x629ea0, init 0x62a0d0). type (+0x2b8): 0 level comment, 1 account post, 2 friend request message; 4, 5, 9 not sent
-// yet (TODO(decomp)). id: levelID (type 0) or accountID; extra: the caller's level / user name (+0x2a0).
+// GD 2.2091 ShareCommentLayer (create 0x62dc40, init 0x62de70). type (+0x2b8): 0 level comment, 1 account post, 2 friend request
+// message; 3 (multiplayer comment), 4 / 5 / 9 (delegate text) and 6 / 7 / 8 (comment cTypes) are not ported: nothing opens them.
+// id: levelID (type 0) or accountID; extra: the caller's level / user name (+0x2a0).
 class ShareCommentLayer : public PopupLayer, public GJSocialManager::UploadActionDelegate,
                                        public GameLevelManager::CommentUploadDelegate, public EmotePickerDelegate
 {
@@ -35,6 +36,10 @@ public:
 	// EmotePickerDelegate: inserts ":name:" into the text (GD emote button -> EmotePickerPopup)
 	void emotePicked(EmotePickerPopup* picker, const EmoteInfo* info) override;
 	void emotePickerClosed(EmotePickerPopup* picker) override;
+
+	// ProfilePage 0x556e40 on a user whose key 19 != 2: the input, the emote button and the count hide and `text`
+	// (TextArea, chatFont, width ((input width - 40) * 1.1) / 0.8, scale 0.8) sits where the input was, z 2
+	void showNoMessageNotice(const std::string& text);
 
 	int charLimit = 0;   // GD +0x2b0
 	int type = 0;        // GD +0x2b8

@@ -1,4 +1,5 @@
 #include "axmol/platform/FileUtils.h"
+#include "GameToolbox/rand.h"
 #include "ODEnv.h"
 #include "axmol/renderer/TextureCache.h"
 #include "axmol/base/Utils.h"
@@ -214,9 +215,9 @@ void PlayerObject::playDefaultDeathEffect()
 			BaseGameLayer::addWorldChildTo(layer, node, BaseGameLayer::kDeathFxLocalZ + 1);
 			node->setPosition(pos);
 			const float vx = (float)(m_dXVel * getPlayerSpeed() * 0.8999999761581421 * 0.800000011920929);
-			int cx = (int)(std::round((float)(rand() % 32768) / 32767.f * 2.f) + 2.f);
-			int cy = (int)(std::round((float)(rand() % 32768) / 32767.f * 2.f) + 2.f);
-			const float r = (float)(rand() % 32768) / 32767.f;
+			int cx = (int)(std::round((float)(GameToolbox::crand() % 32768) / 32767.f * 2.f) + 2.f);
+			int cy = (int)(std::round((float)(GameToolbox::crand() % 32768) / 32767.f * 2.f) + 2.f);
+			const float r = (float)(GameToolbox::crand() % 32768) / 32767.f;
 			if (r > 0.95f) cx = 1;
 			else if (r > 0.9f) cy = 1;
 			const ax::Color fc{c1.r / 255.f, c1.g / 255.f, c1.b / 255.f, 1.f};
@@ -6213,7 +6214,7 @@ void PlayerObject::updateMove(float dt)
 		_idleTime = static_cast<float>(_totalTime);
 	else if (_totalTime - _idleTime > _idleDelay)
 	{
-		_idleDelay = static_cast<float>(std::rand()) / (static_cast<float>(RAND_MAX) + 1.f) * 10.f + 5.f;
+		_idleDelay = static_cast<float>(GameToolbox::crand()) / (static_cast<float>(32767) + 1.f) * 10.f + 5.f;
 		_idleTime = static_cast<float>(_totalTime);
 		if (GJRobotSprite* rs = activeRobotSprite()) rs->runAnimation("idle02");
 	}

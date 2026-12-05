@@ -537,7 +537,7 @@ namespace
 			_input->setMaxLabelScale(0.7f);
 			_input->setMaxLabelWidth(210.f);
 			_input->setCharLimit(15);
-			_input->setAllowedChars("0123456789");
+			_input->setAllowedChars("0123456789-");
 			_input->setLabelPlaceholderColor(Color32(120, 170, 240, 255));
 			_input->setLabelPlaceholderScale(0.5f);
 			auto search = textButton("Search", 50, 0.8f, true, "goldFont.fnt", "GJ_button_04.png", 35.f);
@@ -566,7 +566,7 @@ namespace
 					"There are thousands of great custom songs for you to choose from Newgrounds. Please do not upload music you did not "
 					"create. You are only allowed to use songs from artists that have been scouted on Newgrounds. For more information, "
 					"please check the <cy>Audio Guidelines</c>.",
-					"OK", 300.f, nullptr)->show();
+					"OK", 380.f, nullptr)->show();
 				return;
 			}
 			_songID = std::atoi(_input->getString().c_str());

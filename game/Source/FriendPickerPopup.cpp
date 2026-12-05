@@ -20,6 +20,7 @@
 #include "axmol/2d/Layer.h"
 #include "axmol/2d/Sprite.h"
 #include "axmol/base/Director.h"
+#include "axmol/base/Utils.h"
 #include "axmol/ui/ListView.h"
 #include "axmol/ui/Scale9Sprite.h"
 #include "GameToolbox/getTextureString.h"
@@ -427,17 +428,19 @@ void FriendPickerPopup::toggleUser(GJUserScore* user)
 		_selected.erase(it);
 	else
 		_selected.push_back(user);
+	_touched = true;
 	rebuildList();
 }
 
 void FriendPickerPopup::selectAll(bool on)
 {
+	_touched = true;
 	_selected.clear();
 	if (on)
 		_selected = _shown;
 }
 
-// FUN_1400e69f0 (RVA 0xe69f0): userSearch of the search text (blank text just shows the friends again)
+// 0xe79e0: userSearch of the search text (blank text just shows the friends again)
 void FriendPickerPopup::runSearch()
 {
 	const std::string text = _input ? _input->getString() : std::string();
@@ -452,8 +455,10 @@ void FriendPickerPopup::runSearch()
 	_searching = true;
 	_found.clear();
 
-	// TODO(decomp): str should be ZipUtils::base64URLEncode of the query (FUN_1400e69f0 @ 0xe6edc); raw text for now
-	const std::string post = GameToolbox::getBasePostString() + "&secret=" + GameToolbox::kGJSecret + "&str=" + text;
+	// 0xe79e0: &str= ZipUtils::base64URLEncode of the text ('+' -> '-', '/' -> '_', padding kept)
+	std::string str = ax::utils::base64Encode((const unsigned char*)text.data(), (unsigned int)text.size());
+	for (char& c : str) c = c == '+' ? '-' : c == '/' ? '_' : c;
+	const std::string post = GameToolbox::getBasePostString() + "&secret=" + GameToolbox::kGJSecret + "&str=" + str;
 	auto alive = _alive;
 	GameToolbox::executeHttpRequest(
 		"https://www.boomlings.com/database/getGJUserSearch.php", post, ax::network::HttpRequest::Type::POST,
@@ -481,14 +486,15 @@ void FriendPickerPopup::finishSearch(const std::vector<GJUserScore*>& results, b
 	rebuildList();
 }
 
-// Done / Add (FUN_1400e7a50): add mode with a selection hands it to the caller, then the popup closes
-// (TODO(decomp): the non-add branch calls vtbl +0x448)
+// Done / Add 0xe8a40: in add mode with picks the delegate's add (+0x40) runs after the popup goes; otherwise it is the
+// close (vtbl +0x448 = 0xe8b20, delegate +0x28). GD's picks live in the delegate (+0x0 toggle, +0x8 isSelected), so
+// outside add mode a close keeps them too: here a close after any toggle hands them over like Done.
 void FriendPickerPopup::finish(bool submit)
 {
 	if (_done)
 		return;
-	// GD hands the picks to its delegate (+0x318); here onDone (add mode only with a non-empty selection)
-	if (submit && _onDone && (!_opts.addCaption || !_selected.empty()))
+	const bool deliver = _opts.addCaption ? (submit && !_selected.empty()) : (submit || _touched);
+	if (deliver && _onDone)
 		_onDone(_selected);
 	_done = true;
 	if (_input)

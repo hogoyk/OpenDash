@@ -5,6 +5,7 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include "GameToolbox/savefile.h"
@@ -13,6 +14,8 @@
 #include "LoadingLayer.h"
 #include "MenuLayer.h"
 #include "LevelSelectLayer.h"
+#include "LevelAreaInnerLayer.h"
+#include "SecretLayer2.h"
 #include "AltDirector.h"
 #include "GJGameLevel.h"
 #include "GameToolbox/nodes.h"
@@ -191,6 +194,58 @@ std::vector<std::string> GameManager::trueBoolKeysWithPrefix(const std::string& 
 		if (it->second)
 			out.push_back(it->first.substr(prefix.size()));
 	return out;
+}
+
+// the custom objects (GD's "customObjectDict"), kept as "customObjectDict_<key>" strings
+static const std::string kCustomObjectPrefix = "customObjectDict_";
+
+std::vector<int> GameManager::customObjectKeys()
+{
+	std::vector<int> keys;
+	for (auto it = g_save.strings.lower_bound(kCustomObjectPrefix); it != g_save.strings.end() && it->first.rfind(kCustomObjectPrefix, 0) == 0; ++it)
+		keys.push_back(std::atoi(it->first.c_str() + kCustomObjectPrefix.size()));
+	std::sort(keys.begin(), keys.end());
+	return keys;
+}
+
+void GameManager::addNewCustomObject(const std::string& str)
+{
+	int low = 0;
+	for (int k : customObjectKeys())
+		if (k < low) low = k;
+	g_save.strings[kCustomObjectPrefix + std::to_string(low - 1)] = str;
+}
+
+std::string GameManager::stringForCustomObject(int key) { return valueOr(g_save.strings, kCustomObjectPrefix + std::to_string(key), std::string()); }
+
+void GameManager::removeCustomObject(int key) { g_save.strings.erase(kCustomObjectPrefix + std::to_string(key)); }
+
+void GameManager::switchCustomObjects(int key1, int key2)
+{
+	const std::string a = stringForCustomObject(key1), b = stringForCustomObject(key2);
+	g_save.strings[kCustomObjectPrefix + std::to_string(key1)] = b;
+	g_save.strings[kCustomObjectPrefix + std::to_string(key2)] = a;
+}
+
+int GameManager::reorderKey(int key, bool up)
+{
+	const std::vector<int> keys = customObjectKeys();
+	int other = 0;
+	size_t i = 0;
+	for (; i < keys.size(); i++)
+	{
+		if (keys[i] == key) break;
+		other = keys[i];
+	}
+	if (i == keys.size()) return key;
+	if (!up)
+	{
+		if (i + 1 >= keys.size()) return key;
+		other = keys[i + 1];
+	}
+	if (other == 0) return key;
+	switchCustomObjects(key, other);
+	return other;
 }
 
 void GameManager::storeMembers()
@@ -448,8 +503,16 @@ void GameManager::playMenuMusic()
 		_menuMusicID = -1;
 		return;
 	}
-	// already playing (or still INITIALIZING, or paused) the menu file: don't restart
-	if (_menuMusicID != -1)
+	fadeInMusic(getMenuMusicFile());
+}
+
+// GameManager::fadeInMusic 0x276a30
+void GameManager::fadeInMusic(const std::string& file)
+{
+	using ax::AudioEngine;
+	if (file.empty()) return;
+	// already playing this file: don't restart
+	if (_menuMusicID != -1 && _menuMusicFile == file)
 	{
 		const auto st = AudioEngine::getState(_menuMusicID);
 		if (st == AudioEngine::AudioState::INITIALIZING || st == AudioEngine::AudioState::PLAYING)
@@ -461,7 +524,7 @@ void GameManager::playMenuMusic()
 		}
 	}
 	AudioEngine::stopAll();   // another music (e.g. PlayLayer::exit's untracked menuLoop) must not double up
-	_menuMusicFile = getMenuMusicFile();
+	_menuMusicFile = file;
 	_menuMusicID = GameToolbox::playMusic(_menuMusicFile, true, 0.2f);
 }
 
@@ -514,6 +577,14 @@ void GameManager::returnToLastScene(GJGameLevel* level)
 			return;
 		}
 		break;
+	case 12:
+		// 0x2872f0 case 12: back into the Vault of Secrets (SecretLayer2::onSecretLevel)
+		Director::getInstance()->replaceScene(TransitionFade::create(0.5f, SecretLayer2::scene()));
+		return;
+	case 15:
+		// 0x2872f0 case 15: back into the tower room
+		Director::getInstance()->replaceScene(TransitionFade::create(0.5f, LevelAreaInnerLayer::scene(true)));
+		return;
 	default:
 		break;
 	}

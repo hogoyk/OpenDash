@@ -622,8 +622,9 @@ void GameObject::finishAnimationSetup()
 		if (isAnimFrameOf(name, _animBase)) cold()._animSprites.push_back({s, 0});
 		else if (isAnimFrameOf(name, _animColorBase)) cold()._animSprites.push_back({s, 1});
 		else if (getID() == 1855 && isAnimFrameOf(name, "gj_drops05_2")) cold()._animSprites.push_back({s, 2});
+		else if (getID() == 1614 && name == "smallCoin_01_highlight_001.png") cold()._animSprites.push_back({s, 3});
 	};
-	classify(this, _rootFrameName);
+	if (getID() != 1614) classify(this, _rootFrameName);   // the coin's root keeps its frame
 	for (size_t i = 0; i < _childSprites.size() && i < _childFrameNames.size(); i++)
 		classify(_childSprites[i], _childFrameNames[i]);
 	if (coldc()._animSprites.empty()) _animFrames = 0;
@@ -945,6 +946,12 @@ void GameObject::updateSyncedAnimation(double t)
 		if (past) disp = _animFrames;
 	}
 	auto cache = ax::SpriteFrameCache::getInstance();
+	if (getID() == 1614)
+	{
+		updateSmallCoinFrame(disp);
+		_animLastFrame = frame;
+		return;
+	}
 	for (auto& a : coldc()._animSprites)
 	{
 		std::string name;
@@ -977,6 +984,38 @@ void GameObject::updateSyncedAnimation(double t)
 		else if (!_animNoHideFreeze)
 			_animHidden = false;
 	}
+}
+
+// EnhancedGameObject::updateSyncedAnimation's 1614 branch (0x2a50b0): frame N shows smallCoin_0N (coin, colour,
+// highlight); the colour goes to the coin sprite's centre and the highlight to the object's, so all stay centred
+void GameObject::updateSmallCoinFrame(int frame)
+{
+	static constexpr const char* kKinds[] = {"", "color_", "", "highlight_"};
+	auto cache = ax::SpriteFrameCache::getInstance();
+	for (auto& a : coldc()._animSprites)
+	{
+		auto f = cache->getSpriteFrameByName(fmt::format("smallCoin_{:02d}_{}001.png", frame, kKinds[a.kind & 3]));
+		if (!f) continue;
+		const ax::Vec2 oldAnchor = a.spr->getAnchorPointInPoints();
+		setAnimSpriteFrame(a.spr, f);
+		const ax::Vec2 da = oldAnchor - a.spr->getAnchorPointInPoints();
+		for (size_t i = 0; i < _flatChildren.size(); i++)
+			if (_flatChildren[i] == a.spr)
+			{
+				ax::Mat4 post;
+				ax::Mat4::createTranslation(da.x, da.y, 0.f, &post);
+				_flatChildLocal[i] = _flatChildLocal[i] * post;
+			}
+	}
+	// the colour sprite still nested in the coin sprite goes to that sprite's new centre
+	for (auto& a : coldc()._animSprites)
+		if ((a.kind & 3) == 1 && a.spr->getParent() && std::find(_flatChildren.begin(), _flatChildren.end(), a.spr) == _flatChildren.end())
+		{
+			const ax::Size ps = a.spr->getParent()->getContentSize();
+			a.spr->setPosition(ps.width * 0.5f, ps.height * 0.5f);
+		}
+	if (_streamInit) syncFlatChildren();
+	markOrFlushXform();
 }
 
 // customSetup's reads of an id's object.json entry, cached once per id
@@ -1076,8 +1115,8 @@ void GameObject::customSetup()
 	// twice (sign test + value): keep both calls.
 	{
 		auto pick = [](float k) {
-			const float sign = static_cast<float>(std::rand()) / 32767.f * k;
-			const float v = static_cast<float>(std::rand()) / 32767.f * k;
+			const float sign = static_cast<float>(GameToolbox::crand()) / 32767.f * k;
+			const float v = static_cast<float>(GameToolbox::crand()) / 32767.f * k;
 			return static_cast<int>(sign >= 0.f ? std::floor(v + 0.5f) : std::ceil(v - 0.5f));
 		};
 		std::string frame;

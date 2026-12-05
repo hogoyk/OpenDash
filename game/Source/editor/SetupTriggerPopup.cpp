@@ -328,6 +328,28 @@ MenuItemSpriteExtra* SetupTriggerPopup::createPlusButton(int tag, Vec2 pos, floa
 	return b;
 }
 
+// 0x60ec90: the sprite (GJ_plus2Btn by default) at buttonScale, a goldFont label (anchor 0.5, 0) above it, both on page 0
+MenuItemSpriteExtra* SetupTriggerPopup::createCustomButton(int tag, const std::string& text, std::string frame, Vec2 pos, float buttonScale, float labelScale)
+{
+	std::vector<Node*>& page = pageItems(0);
+	if (frame.empty()) frame = "GJ_plus2Btn_001.png";
+	auto* s = Sprite::createWithSpriteFrameName(frame);
+	s->setScale(buttonScale);
+	auto* b = MenuItemSpriteExtra::create(s, [this, tag](Node*) { onCustomButton(tag); });
+	fitItemToScaledSprite(b);
+	b->setTag(tag);
+	_buttonMenu->addChild(b);
+	b->setPosition(_buttonMenu->convertToNodeSpace(pos));
+	page.push_back(b);
+	auto* l = Label::createWithBMFont(GameToolbox::getTextureString("goldFont.fnt"), text);
+	_mainLayer->addChild(l);
+	page.push_back(l);
+	l->setAnchorPoint(Vec2(0.5f, 0.f));
+	l->setPosition(pos + Vec2(0.f, s->getContentSize().height * 0.5f * buttonScale + 4.f));
+	l->setScale(labelScale);
+	return b;
+}
+
 // 0x60b3b0: GJ_arrow_01 (flipped on the right) 0.7, tags -1 / 1, size mult 2, at the popup's centre +- offset
 void SetupTriggerPopup::createPageButtons(float offset)
 {

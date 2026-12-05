@@ -54,6 +54,7 @@ public:
 	// after a value changed (vtable +0x488)
 	virtual void onValueChanged(int tag, float value) {}
 	virtual void onPlusButton(int tag) {}             // the plus buttons (vtable +0x4a8)
+	virtual void onCustomButton(int tag) {}           // the buttons of createCustomButton (vtable +0x468)
 	virtual void onPageChanged() {}                   // vtable +0x438
 	virtual void onCustomToggleTriggerValue(int tag) {}   // the togglers of createCustomToggleValueControl
 	// the popups that override textChanged (TextInputDelegate +0): true = handled, the value table is not touched
@@ -85,6 +86,8 @@ protected:
 	void addHelpButton(const std::string& title, const std::string& text, float textScale = 1.f);   // 0x60be50
 	ax::Label* addInfoLabel(const std::string& text, float scale, ax::Vec2 pos, int group = 0);   // 0x60ea40
 	MenuItemSpriteExtra* createPlusButton(int tag, ax::Vec2 pos, float scale, std::string frame, int page, int group);   // 0x60eb30
+	// 0x60ec90: always page 0, no group (the page / group arguments are unused)
+	MenuItemSpriteExtra* createCustomButton(int tag, const std::string& text, std::string frame, ax::Vec2 pos, float buttonScale, float labelScale);
 	void createPageButtons(float offset);              // 0x60b3b0
 	void goToPage(int page, bool hideAll);             // 0x60b770
 	std::vector<ax::Node*>& groupItems(int group);     // getGroupContainer 0x60b970
@@ -149,7 +152,7 @@ protected:
 	void updateDefaultTriggerValues();                                                // 0x60eef0
 	void updateValue(int tag, float value);                                           // 0x6138f0
 	void updateValueControls(int tag, float value);                                   // 0x60f340
-	void updateToggleItem(int tag, bool on);                                          // 0x60f7f0
+	virtual void updateToggleItem(int tag, bool on);                                  // 0x60f7f0 (vtable +0x480)
 	void clearValue(int tag) { if (_toggles.count(tag)) updateToggleItem(tag, false); else updateValueControls(tag, 0.f); valueChanged(tag, 0.f); }   // the pair several popups repeat
 	void valueChanged(int tag, float value);                                          // 0x60f990, no trigger fields
 	float storedValue(int tag) const;
@@ -164,6 +167,7 @@ protected:
 	ax::Vec2 inputPosition(int tag) const;
 	void setValueSnap(int tag, float step);           // the slider thumb's +0x1a0
 	void setStoredValue(int tag, float value) { _values[tag] = value; }
+	void setValueLimits(int tag, float mn, float mx) { _minValues[tag] = mn; _maxValues[tag] = mx; }   // m_minSliderValues / m_maxSliderValues
 	std::vector<ax::Node*>& pageItems(int page);                                      // getPageContainer 0x60b6f0
 	void showPage(int page);                                                          // goToPage 0x60b770
 

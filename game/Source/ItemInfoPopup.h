@@ -4,30 +4,35 @@
 
 #include "PopupLayer.h"
 
-// GD ItemInfoPopup (2.209 init 0x3818a0): one icon / colour / item with its title, GJItemIcon, OK button and the
-// achievement / shop text (generated tables, see the .cpp). Chest texts and creator credit are TODO(decomp).
+// GD ItemInfoPopup (2.2091 create 0x3841e0, init 0x3842f0): one icon / colour / item with its title, GJItemIcon, how it
+// is unlocked (achievement, shop, chest, special chest, default, "update 2.21"), the OK button and the "By <creator>" credit.
 class ItemInfoPopup : public PopupLayer
 {
 public:
 	static ItemInfoPopup* create(int itemID, int unlockType);
 
-	// GD ItemInfoPopup::nameForUnlockType (2.209 0x383960); unlock type 12 (item) is named by the item id
+	// ItemInfoPopup::nameForUnlockType (0x3863b0); unlock type 12 (item) is named by the item id
 	static std::string nameForUnlockType(int itemID, int unlockType);
-	// AchievementManager::achievementForUnlock (2.209 RVA 0x3ca10): the achievement that unlocks the item, "" if none
+	// AchievementManager::achievementForUnlock (0x3ca10): the achievement that unlocks the item, "" if none
 	static std::string achievementForUnlock(int itemID, int unlockType);
-	// AchievementManager::limitForAchievement: the achievement's "limits" field (0 for an unknown id)
+	// the achievement's "limits" field (0 for an unknown id)
 	static int limitForAchievement(const std::string& achievementID);
-	// GameStatsManager::getItemUnlockState (2.209 RVA 0x2e6df0): 0 nothing, 1 achievement, 2 / 3 chests, 4..8 shops
+	// GameStatsManager::getItemUnlockState (0x2e9730): 0 nothing, 1 achievement, 2 secret chest, 3 special chest / wraith,
+	// 4 shop, 5 secret shop, 6 community shop, 7 mechanic, 8 diamond shop
 	static int getItemUnlockState(int itemID, int unlockType);
+	// GameStatsManager::getSpecialUnlockDescription (0x2ee5d0): the description of the special chest holding the item
+	static std::string getSpecialUnlockDescription(int itemID, int unlockType);
+	// GameStatsManager m_accountIDForIcon / m_usernameForAccountID (setupIconCredits 0x2c9b90): 0 / "" if none
+	static int accountIDForIcon(int itemID, int unlockType);
+	static std::string usernameForAccountID(int accountID);
 
-	int _itemID = 0;      // +0x298 (GD m_itemID)
-	int _unlockType = 0;  // +0x29c (GD m_unlockType)
+	int _itemID = 0;      // m_itemID
+	int _unlockType = 0;  // m_unlockType
+	int _accountID = 0;   // m_accountID (the credited creator)
 
-public:
 	bool init(int itemID, int unlockType);
-
 
 private:
 	void onClose(ax::Node* sender);
-
+	void onCredit(ax::Node* sender);
 };

@@ -3,6 +3,7 @@
 #include "axmol/2d/Layer.h"
 #include "axmol/base/Vector.h"
 #include "BoomScrollTouchTarget.h"
+#include "DialogLayer.h"
 
 class GJGameLevel;
 namespace ax
@@ -16,7 +17,7 @@ namespace ax
 
 // GD LevelPage (PC init 0x319c20): one of the three re-used main level select pages (level box, progress bars, and
 // The Tower door (id -2) or "Coming Soon!" + the secret door (id -1)).
-class LevelPage : public ax::Layer, public BoomScrollTouchTarget
+class LevelPage : public ax::Layer, public BoomScrollTouchTarget, public DialogDelegate
 {
 public:
 	static LevelPage* create(GJGameLevel* level);
@@ -27,7 +28,10 @@ public:
 	void playStep2();
 	void playStep3();
 	void onInfo(ax::Node* sender);
+	// 0x445240
 	void onTheTower(ax::Node* sender);
+	// 0x446c60
+	void dialogClosed(DialogLayer* dialog) override;
 	void onSecretDoor(ax::Node* sender);
 	void addSecretDoor();
 	void addSecretCoin();

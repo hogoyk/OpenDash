@@ -723,6 +723,18 @@ void UILayer::resolveLevelControls()
 	else
 		_flipControls = GameManager::getInstance()->getGameVariable("0113");
 
+	placeUINodes();
+	refreshDpad();
+	applyLevelBindings(_levelControls);
+	_jumpTouch[0] = -1;   // the jump touches (+0x248 / +0x24c = -1) and the node states reset
+	_jumpTouch[1] = -1;
+	resetUINodeState();
+}
+
+// the platformer nodes at the level's custom slots (resolved for the screen size) or the dpad layouts
+void UILayer::placeUINodes()
+{
+	const bool custom = _levelControls && !_levelControls->slots.empty();
 	if (_platformerMode)
 	{
 		const auto visible = ax::Director::getInstance()->getVisibleSize();
@@ -740,12 +752,17 @@ void UILayer::resolveLevelControls()
 			}
 		}
 	}
+}
 
+// the window was resized: the pause button, the practice buttons and the platformer controls follow the new screen
+void UILayer::relayoutForWindow()
+{
+	const auto win = ax::Director::getInstance()->getVisibleSize();
+	const bool flipPause = GameManager::getInstance()->getGameVariable("0015");
+	_pauseMenu->setPosition(flipPause ? 15.f : win.width - 15.f, win.height - 15.f);
+	updateCheckState();
+	placeUINodes();
 	refreshDpad();
-	applyLevelBindings(_levelControls);
-	_jumpTouch[0] = -1;   // the jump touches (+0x248 / +0x24c = -1) and the node states reset
-	_jumpTouch[1] = -1;
-	resetUINodeState();
 }
 
 // UILayer::applyLevelBindings: the config's Jump / Move binds (0x2711-0x2716) override actionsForKey; null removes it

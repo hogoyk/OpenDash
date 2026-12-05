@@ -19,7 +19,9 @@ void showColorTriggerPopup(EditorObjectEntry* obj, const std::vector<EditorObjec
 enum class SpecialPopup { SmartBlock, DashRing, Gradient, Checkpoint, Teleport, ItemID, Particle, Rotate, Interact, AnimSettings };
 bool showSpecialPopup(SpecialPopup kind, EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs, int id);
 bool showSpecialPopup2(SpecialPopup kind, EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs);   // TriggerPopups11.cpp
-bool showSpecialPopup2(SpecialPopup kind, EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs);   // TriggerPopups11.cpp
+bool showSpecialPopup3(SpecialPopup kind, EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs);   // TriggerPopups13.cpp (Gradient)
+bool showCreateParticlePopup(EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs);   // CreateParticlePopup.cpp
+bool showSmartBlockPopup(EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs);   // SmartBlockPopups.cpp (SetupSmartBlockLayer)
 bool showTriggerPopup1(EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs, int id);   // TriggerPopups1.cpp
 bool showTriggerPopup2(EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs, int id);   // TriggerPopups2.cpp
 bool showTriggerPopup3(EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs, int id);   // TriggerPopups3.cpp
@@ -29,6 +31,9 @@ bool showTriggerPopup6(EditorObjectEntry* obj, const std::vector<EditorObjectEnt
 bool showTriggerPopup7(EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs, int id);   // TriggerPopups7.cpp
 bool showTriggerPopup8(EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs, int id);   // TriggerPopups8.cpp
 bool showTriggerPopup9(EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs, int id);   // TriggerPopups9.cpp
+bool showTriggerPopup12(EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs, int id);   // TriggerPopups12.cpp
+bool showTriggerPopup13(EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs, int id);   // TriggerPopups13.cpp
+bool showTriggerPopup14(EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs, int id);   // TriggerPopups14.cpp
 bool showShaderPopup(EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs, int id);   // TriggerPopups10.cpp
 bool showTeleportPopup(EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs, int id, bool platformer);   // SetupTeleportPopup::create
 bool showCheckpointPopup(EditorObjectEntry* obj, const std::vector<EditorObjectEntry*>& objs);

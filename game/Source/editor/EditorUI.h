@@ -221,6 +221,20 @@ public:
 	void stepCustomMove(int delta);                       // 0x1ae6f0
 	void refreshGridWindow();                             // (0x1c2a?? the open Grid window's values)
 	void onNewCustomItem();                               // 0x1f5a90
+	void onDeleteCustomItem();                            // 0x1f5fa0
+	void orderUpCustomItem();                             // 0x1f60f0
+	void orderDownCustomItem();                           // 0x1f6180
+	std::vector<ax::Node*> createCustomItems();           // 0x1f6210
+	void reloadCustomObjectItems();                       // 0x1f6770 (the bindings' reloadCustomItems: the custom tab)
+	MenuItemSpriteExtra* menuItemFromObjectString(const std::string& str, int key);   // 0x1f1160
+	ax::Sprite* spriteFromObjectString(const std::string& str, bool absoluteCenter, int limit);   // 0x1f0860
+	// LevelEditorLayer::createObjectsFromString (0x3f0150) on the editor's objects: each ';' piece as a new object
+	std::vector<EdObj*> createObjectsFromString(const std::string& str, bool noLimit);
+	void setKeepPasteLayer(bool on) { _keepPasteLayer = on; }   // LevelEditorLayer +0x39d8 (SetupKeyframePopup's Dup Anim)
+	void repositionObjectsToCenter(const std::vector<EdObj*>& objs, ax::Vec2 center, bool ignoreCenterObject);   // 0x1c73f0
+	void assignNewStickyGroups(const std::vector<EdObj*>& objs);   // GJBaseGameLayer 0x32d4f0
+	void copyToClipboard(bool withColor);                 // 0x1c5ca0
+	void pasteFromClipboard(bool withColor);              // 0x1c5ea0
 	void openKeybindings();                               // 0x3d5650
 	void openEditorSounds();                              // 0x19ca70
 	void openEventLink();                                 // 0x5948e0
@@ -242,6 +256,7 @@ public:
 		ax::Vec2 originA, originB, posA;
 	};
 	TransformFields& transformSnapshot() { return _snap; }
+	void storeTransformUndo(EditorUndoObject& u);   // 0x2038d0 into the undo's +0x54, +0x51 = 1
 	void restoreTransformUndo(EditorUndoObject& pushed, EditorUndoObject& from);   // handleAction's Transform
 	void showTransformControl();                          // 0x203340
 	void placeTransformControl();
@@ -361,8 +376,12 @@ private:
 	void findSnapObject(const std::vector<EdObj*>* objs, float limit);   // 0x1bf500
 	ax::Vec2 screenToWorld(ax::Vec2 screen);  // convertToNodeSpace(the game layer)
 	void updateSwipeRect();
-	std::vector<EdObj*> pasteObjects(const std::string& str, bool withUndo);   // 0x1c6100
-	std::string copyObjects(const std::vector<EdObj*>& objs);   // 0x1c5700
+	std::vector<EdObj*> pasteObjects(const std::string& str, bool noUndo);   // 0x1c6100 (its colour part: pasteObjectsWithColor)
+	std::string copyObjects(std::vector<EdObj*>& objs, bool noSort = false);   // 0x1c5700 (sorts objs in place; its colour part: copyObjectsWithColor)
+	bool _keepPasteLayer = false;                     // LevelEditorLayer +0x39d8 (onDuplicate: the copies keep their editor layer)
+	EditButtonBar* _customBar = nullptr;              // +0x2a0 (the custom objects' tab)
+	std::vector<CreateMenuItemInfo> _customButtons;   // +0x580 (the custom objects' create buttons)
+	std::vector<ax::RefPtr<ax::Node>> _customTabButtons;   // +0x3c0 (up, down, add, delete: made once)
 
 	GJRotationControl* _rotationControl = nullptr;    // +0x328
 	GJScaleControl* _scaleControl = nullptr;          // +0x340

@@ -327,7 +327,7 @@ public:
 	float _editorSongStart = 0.f;              // (EditorUI +0x2d0: the time the music button starts from)
 	bool _isEditor = false;                    // (set by LevelEditorLayer before PlayLayer::init)
 	bool _editorView = false;                  // the editor's edit mode: no edge fade / enter effects (LevelEditorLayer::updateVisibility)
-	bool dtSpeedChanged() const { return false; }   // +0x376a: the attempt ran at a game speed != 1 (+0x3338; no speed option)
+	bool dtSpeedChanged() const { return _speedChanged; }   // +0x376a (PC +0x39fa): the attempt ran at a game speed != 1
 	double _attemptTime = 0.0;                 // +0x3970 m_attemptTime (updateAttemptTime; resetLevel zeroes it)
 	DeathMarkerLayer* _localMarkers = nullptr; // +0x798
 	DeathMarkerLayer* _globalMarkers = nullptr;// +0x7a0
@@ -563,13 +563,19 @@ public:
 	// GJBaseGameLayer::applyTimeWarp (:416307): +724 = warp, CCScheduler time scale = warp (once the game started)
 	void applyTimeWarp(float w)
 	{
-		if (_appliedWarp == w || !_gameStarted) return;
+		if ((_appliedWarp == w && !_timeSpeedPending) || !_gameStarted) return;
 		_appliedWarp = w;
+		_timeSpeedPending = false;
 		ax::Director::getInstance()->getScheduler()->setTimeScale(w * _editorTimeSpeed);
 	}
 	// LevelEditorLayer +0x3560 / +0x3564: the pause screen's Time slider in a playtest (0x33efbe: warp x it; 0x33f044:
 	// the music's time scale)
 	float _editorTimeSpeed = 1.f, _editorMusicSpeed = 1.f;
+	// PauseLayer's TimeSpeedControl (2.2091 0x66dc50 / 0x66ddd0) sets +0x3560 / +0x3564: the song takes the pitch now, the
+	// scheduler the time speed at the next applyTimeWarp (GD's runs every update and compares the scheduler's scale)
+	void setEditorSpeeds(float timeSpeed, float musicSpeed);
+	bool _timeSpeedPending = false;
+	bool _speedChanged = false;   // +0x39fa: a time speed != 1 was used (the slider; resetLevel latches it)
 	float songPitch() const { return _songSpeed * _editorMusicSpeed; }
 	GDShaderLayer _shader;
 	GDShaderRenderer _shaderRender;
@@ -706,6 +712,7 @@ public:
 	float levelLength() const;               // +10944: max(last object x + 340, screen right + 300)
 	float getCurrentPercent() const;         // :0-100
 	void toggleProgressbar();
+	void relayoutForWindow();   // the window was resized (WindowLayout)
 	void updateProgressbar();
 	void toggleInfoLabel();
 	void updateInfoLabel();

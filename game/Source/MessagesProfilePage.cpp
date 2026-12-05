@@ -27,9 +27,6 @@ USING_NS_AX;
 
 namespace
 {
-	// messages per page: the server default (TODO(decomp): the page size the 2.209 loadPage requests)
-	const int kPageSize = 10;
-
 	std::string pageKey(bool sent, int page)
 	{
 		char buf[64];
@@ -55,7 +52,7 @@ MessagesProfilePage::~MessagesProfilePage()
 	if (_alive) *_alive = false;
 }
 
-// MessagesProfilePage::init (2.209 0x472750): 440 x 290 GJ_square01 panel, title, page info, back, sent toggle,
+// MessagesProfilePage::init (0x475940): 440 x 290 GJ_square01 panel, title, page info, back, sent toggle,
 // select-all / delete, page arrows, update, the list.
 bool MessagesProfilePage::init(bool sent)
 {
@@ -115,7 +112,7 @@ bool MessagesProfilePage::init(bool sent)
 	}
 
 	// select all (threadBtn_selectAll, 1.4) and delete (threadBtn_delete, 1.2) with the "(n)" count (bigFont 0.4); hidden while nothing
-	// is selected (FUN_1404732c0). TODO(decomp): the 2.209 bottom-bar offsets (FUN_140473110 / FUN_1404732c0 CCPoint args).
+	// is selected. init 0x475940: x = cx - 220 + 21 / 52 / 84, y = cy - 145 + 18 + 3.
 	auto selectSpr = Sprite::createWithSpriteFrameName("threadBtn_selectAll_001.png");
 	_selectAllBtn = MenuItemSpriteExtra::create(selectSpr, [this](Node* s) { onSelectAll(s); });
 	_selectAllBtn->setSizeMult(1.4f);
@@ -365,8 +362,8 @@ void MessagesProfilePage::onDeleteSelected(Node*)
 	alert->show();
 }
 
-// deleteSelected (2.209 0x473820): deleteUserMessages, then the box is refreshed. TODO(decomp): the
-// "Deleting Messages..." / "Messages removed" UploadActionPopup (not ported yet); a failure shows the alert text.
+// deleteSelected (0x476a10): deleteUserMessages, then the box is refreshed. The "Deleting Messages..." / "Messages removed"
+// UploadActionPopup and the unread-count decrease are not ported; a failure shows the alert text.
 void MessagesProfilePage::deleteSelected(const std::vector<int>& ids)
 {
 	const auto alive = _alive;

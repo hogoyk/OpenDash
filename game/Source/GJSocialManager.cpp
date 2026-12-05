@@ -618,6 +618,7 @@ bool GJSocialManager::followUser(int accountID, bool follow)
 			saveFollowing();
 			resetUserList(3);
 			if (_userListDelegate) _userListDelegate->forceReloadList(3);   // slot +0x18
+			if (_followDelegate) _followDelegate->followFinished(accountID, follow);   // slot +0
 		});
 	return true;
 }

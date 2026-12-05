@@ -52,6 +52,8 @@ private:
 	Tint _bgTint, _bodyTint, _grassTint;
 
 	float _time = 0.f;         // +320 m_time
+	float _pendingDt = 0.f;
+	float _minDt = 0.f;
 	int _colorIdx = 0;         // +328 the next getBGColor index
 	bool _destroyed = false;   // +324: set by destroyPlayer, never cleared (tryJump jumps twice as often)
 	float _scrollX = 0.f;      // +332 the world scroll the BG / ground follow

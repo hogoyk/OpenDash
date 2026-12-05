@@ -81,10 +81,11 @@ public:
 	};
 	UserListDelegate* _userListDelegate = nullptr;
 
-	// GD +0x218: follow completion failure (slot +8 = (accountID, follow))
+	// GD +0x218: follow completion, slot +0 success / slot +8 failure, both (accountID, follow) (0x250db0's completion)
 	struct FollowDelegate
 	{
 		virtual ~FollowDelegate() = default;
+		virtual void followFinished(int accountID, bool follow) {}
 		virtual void followFailed(int accountID, bool follow) = 0;
 	};
 	FollowDelegate* _followDelegate = nullptr;
@@ -148,6 +149,7 @@ public:
 	// ---- follow / mute ----
 	// GameLevelManager::isFollowingUser (0x2222c0): the local following set (GD +0x368)
 	bool isFollowingUser(int accountID) const;
+	int followingCount() const { return (int)_following.size(); }   // CCDictionary::count(m_followedCreators)
 	// GameLevelManager::follow / unfollow (0x24e790): followGJUser.php / unfollowGJUser.php, key follow_%i
 	bool followUser(int accountID, bool follow);
 	bool unfollowUser(int accountID) { return followUser(accountID, false); }

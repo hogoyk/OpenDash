@@ -123,6 +123,8 @@ public:
 	bool _checkKeyDown = false;                      // +0x244: the Place Checkpoint key is held (no repeat)
 	void toggleCheckpointsMenu(bool on);        // 0x4cded0
 	void updateCheckState();                    // 0x4cd420
+	void relayoutForWindow();
+	void placeUINodes();
 	void onCheck(ax::Object* sender = nullptr);         // 0x4ce060 (GD's signature)
 	void onDeleteCheck(ax::Object* sender = nullptr);   // 0x4ce0e0
 	void onPause(ax::Object* sender = nullptr);         // :84865

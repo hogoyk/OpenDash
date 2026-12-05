@@ -1,4 +1,5 @@
 #include "GauntletSelectLayer.h"
+#include "WindowLayout.h"
 
 #include <algorithm>
 #include <fmt/format.h>
@@ -108,7 +109,7 @@ ax::Scene* GauntletSelectLayer::scene()
 {
 	auto scene = ax::Scene::create();
 	scene->addChild(GauntletSelectLayer::create());
-	return scene;
+	return WindowLayout::rebuildable(scene, [] { return GauntletSelectLayer::scene(); });
 }
 
 GauntletSelectLayer* GauntletSelectLayer::create()
@@ -137,9 +138,10 @@ void GauntletSelectLayer::requestUnlockPage(int gauntletID)
 GauntletSelectLayer::~GauntletSelectLayer()
 {
 	*_alive = false;
-	// GauntletSelectLayer::onExit (2.209 0x2fd620) removes the sheet; kept until destruction here so the tiles still draw
-	// when a pushed GauntletLayer pops
-	SpriteFrameCache::getInstance()->removeSpriteFramesFromFile(GameToolbox::getTextureString("GauntletSheet.plist"));
+	// GauntletSelectLayer::onExit (0x2fff60) removes the sheet only when backing out (m_exiting): a gauntlet opened from
+	// here still builds its islands from it. Kept until destruction so the tiles still draw when a pushed layer pops.
+	if (_exiting)
+		SpriteFrameCache::getInstance()->removeSpriteFramesFromFile(GameToolbox::getTextureString("GauntletSheet.plist"));
 }
 
 void GauntletSelectLayer::onExit()
@@ -496,5 +498,6 @@ void GauntletSelectLayer::onBack()
 	if (_busy)
 		return;
 	setLastGauntlet(1);
+	_exiting = true;
 	GameToolbox::popSceneWithTransition(0.5f);
 }

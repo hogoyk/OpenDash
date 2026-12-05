@@ -74,6 +74,14 @@ void MotionTrail::enableRepeatMode(float speed)
 									.tAddressMode = rhi::SamplerAddressMode::REPEAT});
 }
 
+// the node itself (MotionStreak's setPosition only moves the head)
+void MotionTrail::placeNode(const Vec2& p)
+{
+	_position = p;
+	_transformUpdated = _transformDirty = _inverseDirty = true;
+	odNotify(0);
+}
+
 void MotionTrail::update(float dt)
 {
 	if (!_startingPositionInitialized) return;
@@ -91,7 +99,7 @@ void MotionTrail::update(float dt)
 			_vertices[p * 2 + 1].position -= head;
 		}
 		_origin = _positionR;
-		Node::setPosition(_origin);
+		placeNode(_origin);
 		head = Vec2::zero;
 	}
 
@@ -143,7 +151,7 @@ void MotionTrail::update(float dt)
 				// a jump past m_fMaxSeg: the streak restarts as one point at the head, which becomes the origin
 				_nuPoints = 1;
 				_origin = _positionR;
-				Node::setPosition(_origin);
+				placeNode(_origin);
 				_pointVertexes[0] = Vec2::zero;
 				_pointState[0] = 1.f;
 				place = false;

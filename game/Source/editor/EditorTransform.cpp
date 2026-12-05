@@ -18,7 +18,7 @@ using namespace ax;
 
 namespace
 {
-	const Vec2 kNoPoint(-1.f, -1.f);   // (DAT_14090a7a8)
+	const Vec2 kNoPoint(0.f, 0.f);   // (DAT_14090a7a8: (0, 0), static init 0x47b0)
 
 	bool objectHasOffset(int id);      // FUN_1401a1a50
 

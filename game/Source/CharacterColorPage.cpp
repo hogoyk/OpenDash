@@ -1,4 +1,5 @@
 #include "CharacterColorPage.h"
+#include "ItemInfoPopup.h"
 
 #include <algorithm>
 #include <cmath>
@@ -306,7 +307,7 @@ void CharacterColorPage::onMode(int mode)
 }
 
 // CharacterColorPage::checkColor (:679974): a locked colour asks the delegate for the unlock popup
-// (ItemInfoPopup, not ported)
+// (ItemInfoPopup, opened from onPlayerColor)
 bool CharacterColorPage::checkColor(int id, int unlockType)
 {
 	return GJGarage::isColorUnlocked(id, unlockType);
@@ -463,15 +464,18 @@ void CharacterColorPage::toggleGlow()
 }
 
 // CharacterColorPage::onPlayerColor (:680358; PC 0x89db0): a locked colour -> checkColor's popup (here: still selectable); the
-// active one again -> the delegate's unlock popup (ItemInfoPopup, not ported); else store it, move the cursor, recolour the previews
+// active one again -> the delegate's unlock popup (ItemInfoPopup); else store it, move the cursor, recolour the previews
 void CharacterColorPage::onPlayerColor(MenuItemSpriteExtra* item)
 {
 	const int unlockType = _colorMode ? 3 : 2;
 	const int id = item->getTag();
-	if (!checkColor(id, unlockType) && !GJGarage::kLockedSelectable)
+	// (0xa2680) locked or already active: the delegate's showUnlockPopup (ItemInfoPopup for colours)
+	if ((!checkColor(id, unlockType) && !GJGarage::kLockedSelectable) || activeColorForMode(_colorMode) == id)
+	{
+		if (auto popup = ItemInfoPopup::create(id, unlockType))
+			popup->show();
 		return;
-	if (activeColorForMode(_colorMode) == id)
-		return;
+	}
 
 	auto gm = GameManager::getInstance();
 	switch (_colorMode)

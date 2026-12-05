@@ -12,6 +12,7 @@
 #include "GameStatsManager.h"
 #include "InfoLayer.h"
 #include "MenuItemSpriteExtra.h"
+#include "MenuItemToggler.h"
 #include "PlatformerControlsPopup.h"
 #include "PlayLayer.h"
 #include "Slider.h"
@@ -22,6 +23,7 @@
 #include "GameToolbox/keyboard.h"
 #include "GameToolbox/nodes.h"
 
+#include <algorithm>
 #include <cmath>
 #include <fmt/format.h>
 #include <fmt/printf.h>
@@ -45,6 +47,89 @@ static constexpr Color32 kBlack{0, 0, 0, 255};
 static constexpr Color32 kNormalBarColor{0, 255, 0, 255};     // PC 2.2091 DAT_140704508
 static constexpr Color32 kPracticeBarColor{0, 255, 255, 255};
 static constexpr int kToggleUITag = 0x3035;                   // the hide / show actions (stopActionByTag)
+
+// TimeSpeedControl (PC 2.2091 create 0x66d6e0, init 0x66d790): the editor level's time panel the pause menu's slot 8 opens - a
+// GJ_square01 panel, "Time", the vertical slider (0.1x .. 2.0x), the value and the music toggle (gv 0183: the song keeps
+// its speed)
+class TimeSpeedControl : public Node
+{
+public:
+	static TimeSpeedControl* create(PlayLayer* layer)
+	{
+		auto* r = new (std::nothrow) TimeSpeedControl();
+		if (r && r->init(layer))
+		{
+			r->autorelease();
+			return r;
+		}
+		AX_SAFE_DELETE(r);
+		return nullptr;
+	}
+
+private:
+	bool init(PlayLayer* layer)
+	{
+		if (!Node::init()) return false;
+		_layer = layer;
+		auto square = ui::Scale9Sprite::create(GameToolbox::getTextureString("GJ_square01.png"), Rect(0.f, 0.f, 80.f, 80.f));
+		square->setContentSize({36.f, 148.f});
+		addChild(square);
+		square->setPosition(0.f, -14.f);
+		auto title = Label::createWithBMFont(GameToolbox::getTextureString("goldFont.fnt"), "Time");
+		title->setScale(0.35f);
+		addChild(title, 1);
+		title->setPosition(0.f, 47.f);
+		_slider = Slider::create([this](SliderThumb* t) { sliderChanged(t); }, 0.5f);
+		_slider->setRotated(true);
+		_slider->setBarVisibility(true);
+		auto* thumb = _slider->getThumb();
+		thumb->_stickyValue = 0.473684f;   // (1 - 0.1) / 1.9: sticks to 1.0x
+		thumb->_stickyRange = 0.03f;
+		_slider->setMaxOffset(140.f);
+		_slider->_groove->setScaleX(_slider->_groove->getScaleX() * 0.7f);
+		addChild(_slider, 1);
+		_slider->setValue(std::clamp((layer->_editorTimeSpeed - 0.1f) / 1.9f, 0.f, 1.f));
+		_value = Label::createWithBMFont(GameToolbox::getTextureString("bigFont.fnt"), "1.0x");
+		_value->setScale(0.3f);
+		addChild(_value, 1);
+		_value->setPosition(0.f, -48.f);
+		_value->setString(fmt::format("{:.1f}x", layer->_editorTimeSpeed));
+		auto menu = GDMenu::create();
+		menu->setPosition(0.f, 0.f);
+		addChild(menu, 1);
+		const bool keepMusic = GameManager::getInstance()->getGameVariable("0183");
+		auto onSpr = Sprite::createWithSpriteFrameName("GJ_musicOnBtn_001.png");
+		auto offSpr = Sprite::createWithSpriteFrameName("GJ_musicOffBtn_001.png");
+		onSpr->setScale(0.45f);
+		offSpr->setScale(0.45f);
+		auto toggle = MenuItemToggler::create(offSpr, onSpr, [this](MenuItemToggler*) { musicToggled(); });
+		toggle->toggle(!keepMusic);
+		menu->addChild(toggle);
+		toggle->setPosition(0.f, _value->getPosition().y - 20.f);
+		return true;
+	}
+
+	// 0x66dc50: 0.1 steps; the music follows unless gv 0183; a speed other than 1 marks the attempt (+0x39fa)
+	void sliderChanged(SliderThumb* t)
+	{
+		const float v = std::round((t->getValue() * 1.9f + 0.1f) * 10.f) / 10.f;
+		_layer->setEditorSpeeds(v, GameManager::getInstance()->getGameVariable("0183") ? 1.f : v);
+		if (v != 1.f) _layer->_speedChanged = true;
+		_value->setString(fmt::format("{:.1f}x", v));
+	}
+
+	// 0x66ddd0
+	void musicToggled()
+	{
+		auto* gm = GameManager::getInstance();
+		gm->toggleGameVariable("0183");
+		_layer->setEditorSpeeds(_layer->_editorTimeSpeed, gm->getGameVariable("0183") ? 1.f : _layer->_editorTimeSpeed);
+	}
+
+	PlayLayer* _layer = nullptr;   // +0x140
+	Slider* _slider = nullptr;     // +0x148
+	Label* _value = nullptr;       // +0x150
+};
 
 PauseLayer* PauseLayer::create(bool unfocused)
 {
@@ -683,8 +768,16 @@ void PauseLayer::onSideButtonPressed(MenuItemSpriteExtra* item)
 		if (level) PlatformerControlsPopup::create(level, false)->show();
 		break;
 	case 8:
-		// TimeSpeedControl (editor levels; created 80 under the button, toggled visible after): OpenDash has no editor
-		// levels to play, so this slot never shows
+		// the TimeSpeedControl: created on the first press 80 under the button (z 4 in the content layer), then toggled
+		if (_timeControl)
+			_timeControl->setVisible(!_timeControl->isVisible());
+		else
+		{
+			const Vec2 p = convertToNodeSpace(item->getParent()->convertToWorldSpace(item->getPosition()));
+			_timeControl = TimeSpeedControl::create(pl);
+			_content->addChild(_timeControl, 4);
+			_timeControl->setPosition(p.x, p.y - 80.f);
+		}
 		break;
 	case 9:
 		UIPOptionsLayer::create()->show();
@@ -784,6 +877,12 @@ void PauseLayer::tryQuit()
 	{
 		_keyBackLatch = false;
 		onToggleUI();
+		return;
+	}
+	if (_timeControl && _timeControl->isVisible())
+	{
+		// (the keyBackClicked latch stays set here, as in GD)
+		_timeControl->setVisible(false);
 		return;
 	}
 	if (GameManager::getInstance()->getGameVariable("0167"))

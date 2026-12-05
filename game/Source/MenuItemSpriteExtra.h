@@ -49,6 +49,8 @@ public:
 	// GD m_colorEnabled (+0x199) / m_colorDip (+0x1e0, default 0.78431374): selected() tints the normal image
 	// dip*255 grey, unselected() restores white (2.2091 0x48bb0 / 0x48e00).
 	bool _colorEnabled = false;
+	// m_animationEnabled (+0x198)
+	bool _animationEnabled = true;
 	float _colorDip = 0.78431374f;
 	// GD's semantics (2.2091 0x48940-0x48e00): the ITEM scales (m_baseScale 1, x1.26 held) and setScale is CCNode's
 	bool _gdItemScale = false;

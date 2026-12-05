@@ -618,7 +618,7 @@ class GameObject : public ax::Sprite
 	const char* _animColorBase = nullptr;
 	std::string_view _rootFrameName;   // (the per-id setup's string)
 	std::vector<std::string> _childFrameNames;   // parallel to _childSprites
-	struct AnimSprite { ax::Sprite* spr; int kind; };   // 0 base, 1 colour, 2 = 1855's "gj_drops05_2" child
+	struct AnimSprite { ax::Sprite* spr; int kind; };   // 0 base, 1 colour, 2 = 1855's "gj_drops05_2" child, 3 = 1614's highlight
 	// the fields only some kinds of object use, made on the first write (cold()); coldc() returns defaults without one
 	struct Cold
 	{
@@ -709,6 +709,7 @@ class GameObject : public ax::Sprite
 	void setupAnimationDefaults();    // customSetup: table + per-id defaults
 	void finishAnimationSetup();      // after the keys: setupAnimationVariables + saveActiveColors
 	void updateSyncedAnimation(double t);
+	void updateSmallCoinFrame(int frame);
 	// scale-fade rings 1839-1842 (EnhancedGameObject::updateSyncedAnimation 2.2081 0x1a7db0, case 0x72f-0x732)
 	static bool isScaleFadeRing(int id) { return id >= 1839 && id <= 1842; }
 	void updateScaleFadeRing(double t);

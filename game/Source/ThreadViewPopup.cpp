@@ -2,6 +2,7 @@
 // The message rows live in ThreadViewRows.cpp. GD 2.209 RVAs are cited per function.
 
 #include "ThreadViewPopup.h"
+#include "GameToolbox/rand.h"
 #include "TextAlertPopup.h"
 
 #include <algorithm>
@@ -561,7 +562,7 @@ void ThreadViewPopup::sendFromInput()
 	if (_sendToken == 0 || text != _lastSentText)
 	{
 		const int64_t seconds = static_cast<int64_t>(std::time(nullptr));
-		_sendToken = (seconds << 20) | (static_cast<int64_t>(std::rand()) & 0xfffff);
+		_sendToken = (seconds << 20) | (static_cast<int64_t>(GameToolbox::crand()) & 0xfffff);
 		_lastSentText = text;
 	}
 

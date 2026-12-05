@@ -53,6 +53,7 @@ private:
 	int _pageCount = 0;
 	bool _blockPlay = false;   // +0x1f8: a page move is running, play is blocked for 0.3 s
 	bool _busy = false;        // +0x1d9: a gauntlet is being opened
+	bool _exiting = false;     // m_exiting: set by onBack, the sheet is removed on the way out
 	LoadingCircle* _loading = nullptr;
 	TextArea* _error = nullptr;
 	MenuItemSpriteExtra* _refreshBtn = nullptr;

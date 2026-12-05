@@ -1,5 +1,6 @@
 // GD 2.2091's LevelEditorLayer (see LevelEditorLayer.h). RVAs are the 2.2091 PC exe's.
 #include "LevelEditorLayer.h"
+#include "GameToolbox/rand.h"
 #include "editor/AutoBackup.h"
 #include "axmol/platform/FileUtils.h"
 #include "GameToolbox/gdsave.h"
@@ -1273,7 +1274,7 @@ EditorObjectCopy EditorObjectCopy::create(EdObj* obj)
 	return c;
 }
 
-int LevelEditorLayer::rnd1000() { return (int)(((float)rand() / 32767.f) * 1000.f); }
+int LevelEditorLayer::rnd1000() { return (int)(((float)GameToolbox::crand() / 32767.f) * 1000.f); }
 
 // a new GameObject: the next uniqueID (GameObject's global counter)
 EdObj* LevelEditorLayer::addEntry(std::unique_ptr<gdobj::GDObj> gd)

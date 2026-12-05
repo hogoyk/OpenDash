@@ -456,6 +456,7 @@ void PlayLayer::dtResetLevel(bool start)
 				_usedIgnoreDamage = false;
 				toggleIgnoreDamage(false);
 			}
+			_speedChanged = _editorTimeSpeed != 1.f;   // PC resetLevel: +0x39fa = (+0x3560 != 1)
 			updateTestModeLabel();
 		}
 		_attemptTime = 0.0;    // :1154-1155

@@ -9,6 +9,7 @@
 #include <cstdlib>
 
 #include "AlertLayer.h"
+#include "CCSpriteGrayscale.h"
 #include "ButtonSprite.h"
 #include "GDMenu.h"
 #include "GDTextInput.h"
@@ -33,10 +34,31 @@ namespace
 {
 	// Tab titles (FUN_14020f960): 0 Friend Requests, 1 Sent Requests, 2 Ignored Requests.
 	const char* kTabTitles[] = {"Friend Requests", "Sent Requests", "Ignored Requests"};
-	// Tab icons (FUN_14020fa80): inbox / sent / ignore "On" sprites of the thread buttons.
+	// Tab icons (0x211b40): inbox / sent / ignore "On" sprites of the thread buttons.
 	const char* kTabSprites[] = {"threadBtn_inboxOn_001.png", "threadBtn_sentOn_001.png", "threadBtn_ignoreOn_001.png"};
-	// Requests per page (TODO(decomp): page size of loadPage; 10 assumed).
-	const int kPageSize = 10;
+
+	// 0x6c4d0(frame, on, colour): child 1 = the sprite, child 2 = its grey copy (opacity 215, the colour, luminance
+	// 0.2415 / 0.828 / 0.0805); one of the two shows
+	Node* createTabNode(const char* frame, bool on, Color32 colour)
+	{
+		auto onSpr = Sprite::createWithSpriteFrameName(frame);
+		auto offSpr = CCSpriteGrayscale::createWithSpriteFrameName(frame);
+		offSpr->setColor(colour);
+		offSpr->setOpacity(215);   // (after the colour: setColor clobbers opacity here)
+		CCSpriteGrayscale::setLuminance(offSpr, 0.2415f, 0.828f, 0.0805f);
+		auto node = Node::create();
+		const Size cs = onSpr->getContentSize();
+		node->setContentSize(cs);
+		onSpr->setPosition(cs * 0.5f);
+		onSpr->setTag(1);
+		node->addChild(onSpr);
+		offSpr->setPosition(cs * 0.5f);
+		offSpr->setTag(2);
+		node->addChild(offSpr);
+		onSpr->setVisible(on);
+		offSpr->setVisible(!on);
+		return node;
+	}
 }
 
 FRequestProfilePage* FRequestProfilePage::create(int tab)
@@ -141,8 +163,7 @@ bool FRequestProfilePage::init(int tab)
 	_buttonMenu->addChild(_nextBtn);
 	_nextBtn->setPosition(_buttonMenu->convertToNodeSpace({cx + 195.f, cy}));
 
-	// request tabs: thread-button icons in a column on the left edge
-	// TODO(decomp): tab geometry (FUN_14020fa80 CCPoint args) and the off-state look (FUN_14006c360) not verified yet.
+	// request tabs: thread-button icons in a column on the left edge (0x211b40)
 	setupTabs();
 
 	// user search (FUN_14020e3b0 "userSearch"): text field under the subtitle
@@ -159,19 +180,27 @@ bool FRequestProfilePage::init(int tab)
 	return true;
 }
 
+// 0x211b40: built once (colour (240, 240, 240), size mult 1.2, tag = tab, at (cx - 220 + 26, cy + 68 - 37 i)); later
+// calls only flip the on / off children
 void FRequestProfilePage::setupTabs()
 {
 	const auto winSize = Director::getInstance()->getVisibleSize();
 	const float cx = winSize.width * 0.5f, cy = winSize.height * 0.5f;
-	_tabButtons.clear();
 	for (int i = 0; i < 3; i++)
 	{
-		auto spr = Sprite::createWithSpriteFrameName(kTabSprites[i]);
-		spr->setOpacity(i == _tab ? 255 : 128);
-		auto btn = MenuItemSpriteExtra::create(spr, [this, i](Node*) { onSwitchTab(i); });
+		if (i < (int)_tabNodes.size() && _tabNodes[i])
+		{
+			if (auto on = _tabNodes[i]->getChildByTag(1)) on->setVisible(i == _tab);
+			if (auto off = _tabNodes[i]->getChildByTag(2)) off->setVisible(i != _tab);
+			continue;
+		}
+		Node* node = createTabNode(kTabSprites[i], i == _tab, Color32(240, 240, 240));
+		_tabNodes.push_back(node);
+		auto btn = MenuItemSpriteExtra::create(node, [this, i](Node*) { onSwitchTab(i); });
+		btn->setTag(i);
 		btn->setSizeMult(1.2f);
 		_buttonMenu->addChild(btn);
-		btn->setPosition(_buttonMenu->convertToNodeSpace({cx - 240.f, cy + 40.f - 40.f * i}));
+		btn->setPosition(_buttonMenu->convertToNodeSpace({(cx - 220.f) + 26.f, (cy + 68.f) - (float)(37 * i)}));
 		_tabButtons.push_back(btn);
 	}
 }
@@ -184,12 +213,14 @@ void FRequestProfilePage::untoggleAll()
 		c->setSelected(false);
 }
 
-void FRequestProfilePage::setRequests(const std::vector<FriendRequestRow>& rows, int total)
+void FRequestProfilePage::setRequests(const std::vector<FriendRequestRow>& rows, int total, int offset, int count)
 {
 	_loading->setVisible(false);
 	_errorMsg->setVisible(false);
 	_rows = rows;
 	_total = total;
+	_offset = offset;
+	_count = count;
 	setupRequestsBrowser(rows);
 	setupPageInfo();
 	if (rows.empty())
@@ -199,7 +230,8 @@ void FRequestProfilePage::setRequests(const std::vector<FriendRequestRow>& rows,
 void FRequestProfilePage::setFailed(bool empty)
 {
 	_loading->setVisible(false);
-	_errorMsg->setString(empty ? "Nothing found" : "Something went wrong...");
+	// loadFRequestsFailed 0x212c60: code -2 -> "Nothing found", else "Something went wrong"
+	_errorMsg->setString(empty ? "Nothing found" : "Something went wrong");
 	_errorMsg->setVisible(true);
 }
 
@@ -227,7 +259,7 @@ void FRequestProfilePage::setupRequestsBrowser(const std::vector<FriendRequestRo
 	{
 		auto cell = GJRequestCell::create(r, selectable, index++, 340.f, 60.f);
 		cell->onToggle = [this](const FriendRequestRow&, bool) {};
-		cell->onViewRequest = [this](const FriendRequestRow& r) { FriendRequestPopup::create(r, _tab == 1)->show(); };
+		cell->onViewRequest = [this](const FriendRequestRow& r) { FriendRequestPopup::create(r, _tab == 1, _tab == 2)->show(); };
 		cell->onViewProfile = [](const FriendRequestRow& r) { ProfilePage::create(r.user._accountID, false)->show(); };
 		_cells.push_back(cell);
 		view->pushBackCustomItem(cell);
@@ -237,27 +269,20 @@ void FRequestProfilePage::setupRequestsBrowser(const std::vector<FriendRequestRo
 
 	_list = createSocialListFrame(view, 340.f, 180.f);
 	_mainLayer->addChild(_list, 5);
-	// TODO(decomp): list frame position (see FriendsProfilePage) - approximated.
-	_list->setPosition({cx - 170.f, cy - 110.f});
+	// setupCommentsBrowser 0x212a40: at ((winW - 340) / 2, winH / 2 - 100)
+	_list->setPosition({cx - 170.f, cy - 100.f});
 }
 
 void FRequestProfilePage::setupPageInfo()
 {
-	// setupPageInfo: "%i to %i of %i" (first, last, total) or "Found: %i users" for a search
-	if (_total <= 0)
-	{
-		_pageInfo->setString("");
-		_prevBtn->setVisible(false);
-		_nextBtn->setVisible(false);
-		return;
-	}
-	const int first = _page * kPageSize + 1;
-	const int last = std::min(_total, (_page + 1) * kPageSize);
+	// setupPageInfo 0x212d40: the server's "total:offset:count" -> "%i to %i of %i" (offset + 1, min(offset + count,
+	// total), total); prev while offset != 0, next while offset + count < total
+	const int last = _offset + _count >= _total ? _total : _offset + _count;
 	char buf[64];
-	std::snprintf(buf, sizeof(buf), "%i to %i of %i", first, last, _total);
+	std::snprintf(buf, sizeof(buf), "%i to %i of %i", _offset + 1, last, _total);
 	_pageInfo->setString(buf);
-	_prevBtn->setVisible(_page > 0);
-	_nextBtn->setVisible(last < _total);
+	_prevBtn->setVisible(_offset != 0);
+	_nextBtn->setVisible(_offset + _count < _total);
 }
 
 void FRequestProfilePage::reloadPage()
@@ -303,6 +328,7 @@ void FRequestProfilePage::onSwitchTab(int tab)
 	_tab = tab;
 	_title->setString(kTabTitles[tab]);
 	GameToolbox::limitLabelWidth(_title, 185.f, 0.8f, 0.f);
+	setupTabs();
 	untoggleAll();
 	_page = 0;
 	loadPage(0);
@@ -320,21 +346,24 @@ void FRequestProfilePage::onDeleteSelected(Node*)
 	for (auto* c : _cells)
 		if (c->selected)
 			ids.push_back(c->row.user._accountID);
+	// 0x210fe0: nothing selected -> "Nothing here..." (OK, 250)
 	if (ids.empty())
 	{
-		// FUN_14020ef20 with nothing selected: "Nothing here..." (FLAlertLayer, OK)
-		AlertLayer::create("Nothing here...", "", "OK", [](Node*) {})->show();
+		AlertLayer::create("Nothing here...", "No requests selected.", "OK", 250.f, nullptr)->show();
 		return;
 	}
-	const bool ignore = _tab != 2;
-	auto alert = AlertLayer::create(ignore ? "Ignore" : "Delete",
-		ignore ? "Are you sure you want to <cl>ignore</c> the selected requests?"
-			   : "Are you sure you want to <cl>delete</c> the selected requests?",
-		"Cancel", ignore ? "Ignore" : "Delete", [](Node*) {},
-		[this, ids, ignore](Node*) {
-			GJSocialManager::getInstance()->deleteFriendRequests(ids, _tab == 1);   // TODO(decomp): isSender flag per tab
-		});
-	alert->show();   // TODO(decomp): exact FUN_14020ef20 confirm texts / button order
+	// the Sent tab deletes, the other two ignore (Back / <action> on GJ_button_06, 380); the confirm (0x211400) sends
+	// deleteFriendRequests(ids, isSender = the Sent tab)
+	const bool sentTab = _tab == 1;
+	auto alert = AlertLayer::create(sentTab ? "Delete" : "Ignore",
+		sentTab ? "Are you sure you want to <cr>delete</c> the selected <cg>requests</c>?"
+				: "Ignore the selected <cg>requests</c>?\n<cy>They won't be notified.\nChange your mind under Ignored.</c>",
+		"Back", sentTab ? "Delete" : "Ignore", 380.f, [](Node*) {},
+		[ids, sentTab](Node*) { GJSocialManager::getInstance()->deleteFriendRequests(ids, sentTab); });
+	if (alert->button2())
+		if (auto* bs = dynamic_cast<ButtonSprite*>(alert->button2()->getNormalImage()))
+			bs->updateBGImage(GameToolbox::getTextureString("GJ_button_06.png"));
+	alert->show();
 }
 
 // Smoke entries: fr_req:<tab> shows canned friend requests (sender data in the GJUserScore key:value format).
@@ -372,7 +401,7 @@ OD_SMOKE_UI(fr_req)
 {
 	const int tab = arg.empty() ? 0 : std::atoi(arg.c_str());
 	auto page = FRequestProfilePage::create(tab);
-	page->onRequestPage = [](FRequestProfilePage* p, int t, int) { p->setRequests(cannedRequests(t), 4); };
+	page->onRequestPage = [](FRequestProfilePage* p, int t, int) { p->setRequests(cannedRequests(t), 4, 0, 4); };
 	page->show();
 	page->reloadPage();
 }

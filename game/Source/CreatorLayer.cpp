@@ -1,4 +1,6 @@
 #include "CreatorLayer.h"
+#include "GameToolbox/rand.h"
+#include "WindowLayout.h"
 #include "CreatorDestinations.h"
 #include "ChallengesPage.h"
 #include "DailyLevelPage.h"
@@ -11,6 +13,7 @@
 #include "GDMenu.h"
 #include "GJSearchObject.h"
 #include "SecretLayer2.h"
+#include "SecretRewardsLayer.h"
 #include "AlertLayer.h"
 #include "DialogLayer.h"
 #include "GJPromoPopup.h"
@@ -39,7 +42,7 @@ USING_NS_AX;
 // CreatorLayer::scene (0x135510); OpenDash's layer is the scene itself
 Scene* CreatorLayer::scene()
 {
-	return create();
+	return WindowLayout::rebuildable(create(), [] { return CreatorLayer::scene(); });
 }
 
 CreatorLayer* CreatorLayer::create()
@@ -416,7 +419,7 @@ void CreatorLayer::onSecretVault(ax::Object*)
 		"Trust me,<d030> you don't want to come in here.",
 	};
 	if (_vaultCounter < 0)
-		_vaultCounter = (int)roundf((float)rand() / 32767.0f * 10.0f);
+		_vaultCounter = (int)roundf((float)GameToolbox::crand() / 32767.0f * 10.0f);
 	else
 		_vaultCounter++;
 	if (_vaultCounter > 10)
@@ -426,15 +429,13 @@ void CreatorLayer::onSecretVault(ax::Object*)
 	showCreatorDialog(this, "The Keymaster", text, 2);
 }
 
-// CreatorLayer::onTreasureRoom (2.2091 0x138cd0): keys = stat "21"; the open door would show SecretRewardsLayer (not
-// ported). Under 5 keys the Keymaster asks for them; with 5, three lines whose close opens the door.
+// CreatorLayer::onTreasureRoom (0x138cd0): under 5 keys (stat "21") the Keymaster asks for them
 void CreatorLayer::onTreasureRoom(ax::Object*)
 {
 	const int keys = GameStatsManager::getStat("21");
 	if (GameStatsManager::getUGV("5"))
 	{
-		// GD: replaceScene(CCTransitionFade::create(0.5, SecretRewardsLayer::scene(false)))
-		GameToolbox::log("CreatorLayer::onTreasureRoom: SecretRewardsLayer is not ported");
+		Director::getInstance()->replaceScene(TransitionFade::create(0.5f, SecretRewardsLayer::scene(false)));
 		return;
 	}
 	const Color32 white(255, 255, 255, 255);

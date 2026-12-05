@@ -1,4 +1,5 @@
 #include "TextArea.h"
+#include "GameToolbox/rand.h"
 
 #include <cstdlib>
 
@@ -447,9 +448,9 @@ void TextArea::update(float dt)
 			continue;
 		const float strengthY = head.shakeStrength;
 		head.nextShake = _shakeElapsed + head.shakeInterval;
-		const float r1 = (float)rand() / 32767.0f;
+		const float r1 = (float)GameToolbox::crand() / 32767.0f;
 		const float strengthX = head.shakeStrength;
-		const float r2 = (float)rand() / 32767.0f;
+		const float r2 = (float)GameToolbox::crand() / 32767.0f;
 		const Vec2 offset(((r2 + r2) - 1.0f) * strengthX * 0.5f, ((r1 + r1) - 1.0f) * strengthY * 0.5f);
 		for (auto [ln, idx] : members)
 			if (auto spr = _chars[ln][idx].sprite)

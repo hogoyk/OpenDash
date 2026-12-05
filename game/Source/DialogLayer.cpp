@@ -1,4 +1,5 @@
 #include "DialogLayer.h"
+#include "GameToolbox/rand.h"
 
 #include <algorithm>
 #include <chrono>
@@ -311,7 +312,7 @@ void DialogLayer::fadeInTextFinished(TextArea*)
 // animateIn(1); else the slide from the right (animateIn(3)'s body, inlined)
 void DialogLayer::animateInRandomSide()
 {
-	const float r = (float)rand() / 32767.0f;
+	const float r = (float)GameToolbox::crand() / 32767.0f;
 	if (r > 0.66f)
 		animateIn(2);
 	else if (r <= 0.33f)

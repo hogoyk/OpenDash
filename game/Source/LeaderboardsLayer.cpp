@@ -1,4 +1,5 @@
 #include "LeaderboardsLayer.h"
+#include "WindowLayout.h"
 
 #include <fmt/format.h>
 #include <map>
@@ -145,7 +146,7 @@ ax::Scene* LeaderboardsLayer::scene()
 {
 	auto scene = ax::Scene::create();
 	scene->addChild(LeaderboardsLayer::create(s_leaderboardType, s_leaderboardStat));
-	return scene;
+	return WindowLayout::rebuildable(scene, [] { return LeaderboardsLayer::scene(); });
 }
 
 LeaderboardsLayer* LeaderboardsLayer::create(int type, int stat)

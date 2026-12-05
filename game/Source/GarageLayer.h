@@ -44,6 +44,7 @@ private:
 
 	void onSelect(MenuItemSpriteExtra* item, int type);
 	void onToggleItem(MenuItemSpriteExtra* item);
+	void showUnlockPopup(int itemID, int unlockType);
 	void onArrow(bool right);
 	void onNavigate(int page);
 	void onBack();

@@ -17,7 +17,7 @@ class GDTextInput;
 class LoadingCircle;
 class MenuItemSpriteExtra;
 
-// GD FriendsProfilePage (2.209 init FUN_140211560). Type (GD m_type, the tab index): 0 Friends, 1 Blocked,
+// GD FriendsProfilePage (2.2091 init 0x213620). Type (GD m_type, the tab index): 0 Friends, 1 Blocked,
 // 3 Following, 4 Muted.
 class FriendsProfilePage : public PopupLayer
 {
@@ -63,4 +63,5 @@ private:
 	LoadingCircle* _loading = nullptr;
 	GDTextInput* _search = nullptr;
 	std::vector<MenuItemSpriteExtra*> _tabButtons;
+	std::vector<ax::Node*> _tabNodes;   // the 0x6c4d0 nodes, in kTabTypes order
 };

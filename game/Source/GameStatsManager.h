@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <map>
 #include <string>
+
+#include "axmol/base/RefPtr.h"
 
 #include "GJGameLevel.h"
 #include "GameManager.h"
@@ -120,8 +123,8 @@ namespace GameStatsManager
 		return hasUserCoin(k) || hasPendingUserCoin(k);
 	}
 
-	// GameStatsManager::isItemUnlocked(12, 4) is the Master Emblem (shop / chest unlocks are not ported)
-	inline bool isItemUnlocked(int type, int key) { return GameManager::getInstance()->get<bool>("gsm_item_" + std::to_string(type) + "_" + std::to_string(key)); }
+	// 0x2e9470: bought, or in an unlocked chest. (12, 4) = Master Emblem
+	bool isItemUnlocked(int type, int key);
 
 	// GameStatsManager::isItemEnabled / toggleEnableItem: switch items (12/17 Practice Music Sync) in the stats dictionary (+0x378).
 	// No shop here, so 12/17 counts as bought (practiceMusicSyncUnlocked)
@@ -186,7 +189,7 @@ namespace GameStatsManager
 	// GameStatsManager::getGauntletRewardKey (:353958): "g_" + the pack id
 	inline std::string gauntletRewardKey(int id) { return "g_" + std::to_string(id); }
 	// GameStatsManager::isSpecialChestUnlocked (2.2091 0x2ee780): the key is in m_miscChests (GS_21). Written by
-	// unlockSpecialChest (the event chests of completedDailyLevel); the other special chests are not ported.
+	// unlockSpecialChest.
 	inline bool isSpecialChestUnlocked(const std::string& key) { return GameManager::getInstance()->get<bool>("gsm_sc_" + key); }
 
 	// Chests / daily rewards (2.2091; GetGJRewards.cpp). Save keys: GS_11 "gsm_dchest_<type>_<chestID>", GS_14/25/31 "gsm_gs<N>_d<id>",
@@ -204,6 +207,8 @@ namespace GameStatsManager
 	void registerRewardsFromItem(GJRewardItem* item);          // 0x2f60d0
 	GJRewardItem* unlockSpecialChest(const std::string& key);  // 0x2ee890
 	GJRewardItem* unlockOnlineChest(const std::string& key);   // 0x2eeb30
+	GJRewardItem* specialChestForKey(const std::string& key);  // m_allSpecialChests->objectForKey
+	void setSpecialChestForKey(const std::string& key, GJRewardItem* item);   // m_allSpecialChests->setObject
 	void linkSpecialChestUnlocks(GJRewardItem* item, const std::string& key);   // 0x2ee220
 	std::string getItemKey(int a, int b);                      // 0x2e5360 "%i_%i"
 	void storeRewardState(int rewardType, int chestID, int timeRemaining, const std::string& rewardStr);   // 0x2e5290
@@ -211,6 +216,20 @@ namespace GameStatsManager
 	bool hasRewardBeenCollected(int rewardType, int chestID);  // 0x2e5450
 	void storeCollectedReward(int rewardType, GJRewardItem* item);   // m_dailyChests[getItemKey(type, chestID)] = item
 	int lastCollectedChestID(int rewardType);                  // getGJRewards' r1 / r2
+
+	// Treasure room chests (SpecialChests.cpp)
+	void createSpecialChestItems(std::map<std::string, ax::RefPtr<GJRewardItem>>& out);   // 0x2e98b0
+	std::string getSpecialRewardDescription(const std::string& key);   // addSpecialRewardDescription's table
+	bool isWraithIcon(int unlockType, int itemID);             // m_wraithIcons
+	GJRewardItem* treasureRoomChest(int id);                   // m_allTreasureRoomChests->objectForKey(id)
+	GJRewardItem* unlockedTreasureRoomChest(int id);           // m_treasureRoomChests->objectForKey("%i")
+	bool isSecretChestUnlocked(int id);                        // 0x2eec60
+	GJRewardItem* unlockSecretChest(int id);                   // 0x2eed40
+	void storeSecretChest(int id, GJRewardItem* item);         // m_treasureRoomChests->setObject(item, "%i")
+	void saveSecretChest(int id);                              // re-save after a change
+	int countSecretChests(int rewardType, bool unlockedOnly);  // rewardType 0 = all
+	int secretChestForItem(int itemID, int unlockType);        // m_allTreasureRoomChestItems
+	std::string specialChestForItem(int itemID, int unlockType);   // m_allSpecialChestItems
 	// GameStatsManager::hasCompletedStarLevel (:342247): "star_%i" in the completed-levels dict (set the first time a
 	// rated level is completed in normal mode). Saves without the key are not back-filled.
 	inline bool hasCompletedStarLevel(GJGameLevel* l) { return l && hasCompletedKey(getStarLevelKey(l)); }

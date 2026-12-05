@@ -14,7 +14,7 @@ class GJSearchObject;
 class GJUserScore;
 struct GJMapPack;
 
-// GJComment::create(CCDictionary*) (gd-ida-decomp.cpp:276467-276606): keys "~" separated
+// GJComment::create(CCDictionary*) (0x270a60): keys "~" separated
 struct GJComment
 {
 	int levelID = 0;          // 1
@@ -27,10 +27,15 @@ struct GJComment
 	std::string age;          // 9
 	int percent = 0;          // 10
 	int modBadge = 0;         // 11
+	bool isFriend = false;    // 13 (+0x1c4): CommentCell's friend icon
+	long long uploadTime = 0; // 15 (+0x1d4): a unix time; CommentOptionsPopup shows it as the date when > 0
+	// +0x1cc: the list type of the request (createAndGetCommentsFull 0x23d680: the key's type, 1 for account posts);
+	// key 14 == 6 makes it 3. CommentCell / CommentOptionsPopup branch on 3, 4 and 5.
+	int commentType = 0;
 	unsigned char r = 255, g = 255, b = 255;   // 12 "r,g,b" (only with a badge)
 	std::string userName;
 	std::shared_ptr<GJUserScore> user;   // the ":"-separated user section
-	bool hasLevelID = false;             // 46 (GD m_hasLevelID, IDA 2.206 GJComment::create: byte +315 = key 46 != 0)
+	bool hasLevelID = false;             // +0x1c8: key 1 != 0 (GJComment::create 0x270a60)
 	bool commentDeleted = false;         // GD m_commentDeleted: set once the comment's delete was sent (CommentCell)
 
 };
@@ -131,13 +136,13 @@ public:
 
 	// CommentUploadDelegate (GD CommentUploadDelegate: vtable slot 0 finished, slot 1 failed, slot 2 deleteFailed).
 	// id = levelID for a level comment, accountID for an account post (GD passes the same value to both).
-	enum class CommentError { Failed = 0, Banned = 1 };   // "-1" / "-10" or "temp_..." (GD 2.206 :266368)
+	enum class CommentError { Failed = 0, Banned = 1 };   // "-1" / "-10" or "temp_..." (onUploadCommentCompleted 0x23ed90)
 	struct CommentUploadDelegate
 	{
 		virtual ~CommentUploadDelegate() = default;
 		virtual void commentUploadFinished(int id) = 0;
 		virtual void commentUploadFailed(int id, CommentError error) = 0;
-		virtual void commentDeleteFailed(int id, int page) = 0;
+		virtual void commentDeleteFailed(int id, int commentID) = 0;   // 0x2407f0: id = own accountID for cType 1
 	};
 	CommentUploadDelegate* _commentUploadDelegate = nullptr;
 
@@ -153,15 +158,15 @@ public:
 	int getTimeLeft(const std::string& key, float seconds) const;
 	bool isUploadInFlight(const std::string& key) const;
 
-	// deleteComment (2.209 0x23dfb0; IDA :282169): cType 0 -> deleteGJComment20.php "&levelID=<levelID>", cType 1 -> deleteGJAccComment20.php
+	// deleteComment (0x240290): cType 0 -> deleteGJComment20.php "&levelID=<levelID>", cType 1 -> deleteGJAccComment20.php
 	// "&cType=1&targetAccountID=<levelID>" (accountID). Key "delcomment_<levelID>_<commentID>_<cType>"; "-1" -> commentDeleteFailed.
 	void deleteComment(int commentID, int cType, int levelID);
 	void deleteLevelComment(int levelID, int commentID) { deleteComment(commentID, 0, levelID); }
 	void deleteAccountComment(int accountID, int commentID) { deleteComment(commentID, 1, accountID); }
 
-	// bulk delete (2.209 0x23e850; deleteGJComments.php "&cType=%i&items=<id,x>|..."). The items are
-	// {reserved, commentID, levelID} rows; the first field is not used by the request (TODO(decomp): meaning).
-	struct CommentDeleteItem { int reserved = 0; int commentID = 0; int levelID = 0; };
+	// bulk delete (0x240b30; deleteGJComments.php "&cType=%i&items=<commentID,levelID>;..."). The items are
+	// {cType, commentID, levelID} rows (the caller 0x3d3e60 passes the first row's cType as cType).
+	struct CommentDeleteItem { int cType = 0; int commentID = 0; int levelID = 0; };
 	void deleteComments(int cType, const std::vector<CommentDeleteItem>& items, std::function<void(bool ok)> done);
 
 	// likeItem (:283182), rateStars (:280366), rateDemon (:280664), reportLevel: fire-and-forget, each
@@ -218,6 +223,17 @@ public:
 	static int sessionCheckValue();
 	// FUN_25fa30: genRandom(5) + ZipUtils::base64EncodeEnc("%i" sessionCheckValue, "59182") - the daily "chk" / "rchk"
 	static std::string randomCheck();
+
+	// GD GJOnlineRewardDelegate
+	struct GJOnlineRewardDelegate
+	{
+		virtual ~GJOnlineRewardDelegate() = default;
+		virtual void onlineRewardStatusFinished(std::string key) = 0;
+		virtual void onlineRewardStatusFailed() = 0;
+	};
+	GJOnlineRewardDelegate* _onlineRewardDelegate = nullptr;
+	// 0x25be60; false while one is in flight
+	bool getGJSecretReward(const std::string& rewardKey);
 
 	// Saved levels (GameLevelManager m_onlineLevels): the latest copy of every level seen online,
 	// merged with the downloaded level string and the local progress.
@@ -300,6 +316,7 @@ private:
 	std::map<int, GJGameLevel*> _dailyLevels;   // GLM_10 m_dailyLevels, keyed by the daily id
 	std::set<int> _dailyStateActive;           // the "*_state" downloads in flight
 	bool _contentStatusActive = false;          // "content_status" in flight
+	bool _secretRewardActive = false;
 	void mergeSavedLevel(GJGameLevel* old, GJGameLevel* level);
 	std::map<int, GJGameLevel*> _mainLevels;
 	bool _mainLevelsLoaded = false;
@@ -312,7 +329,7 @@ private:
 	std::set<std::string> _activeUploads;               // pending uploads (GD dict entry keyed by the post key)
 	std::map<std::string, double> _timeStamps;          // makeTimeStamp / getTimeLeft (GD client timers)
 	void resetCommentKey(const std::string& key);       // GD resetTimerForKey for comment keys
-	CommentResult parseCommentResponse(const std::string& body, int id);
+	CommentResult parseCommentResponse(const std::string& body, int id, bool accountPosts, int commentType);
 	bool postComment(bool accountPost, int levelID, int percent, const std::string& text);
 
 };

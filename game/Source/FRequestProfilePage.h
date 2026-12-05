@@ -18,7 +18,7 @@ class LoadingCircle;
 class MenuItemSpriteExtra;
 class MenuItemToggler;
 
-// GD FRequestProfilePage (2.209 init FUN_14020d360, loadPage FUN_140210230 "fReq"/"fReqI").
+// GD FRequestProfilePage (2.2091 init 0x20f420, loadPage 0x2122f0 "fReq"/"fReqI").
 // Tabs (GD m_requestType): 0 Friend Requests, 1 Sent Requests, 2 Ignored Requests.
 class FRequestProfilePage : public PopupLayer
 {
@@ -28,8 +28,8 @@ public:
 
 	int tab() const { return _tab; }
 
-	// Feeds the list (loadFRequestsFinished). `total` = server count for the "%i to %i of %i" page info.
-	void setRequests(const std::vector<FriendRequestRow>& rows, int total);
+	// Feeds the list (loadFRequestsFinished); total / offset / count = the server's page info (setupPageInfo 0x212d40).
+	void setRequests(const std::vector<FriendRequestRow>& rows, int total, int offset, int count);
 	// loadFRequestsFailed: "Nothing found" for an empty answer, "Something went wrong" otherwise.
 	void setFailed(bool empty);
 
@@ -57,6 +57,8 @@ private:
 	int _tab = 0;
 	int _page = 0;
 	int _total = 0;
+	int _offset = 0;
+	int _count = 0;
 	std::vector<FriendRequestRow> _rows;
 	std::vector<GJRequestCell*> _cells;
 	ax::Label* _title = nullptr;
@@ -71,4 +73,5 @@ private:
 	MenuItemSpriteExtra* _prevBtn = nullptr;
 	MenuItemSpriteExtra* _nextBtn = nullptr;
 	std::vector<MenuItemSpriteExtra*> _tabButtons;
+	std::vector<ax::Node*> _tabNodes;   // +0x358: the 0x6c4d0 nodes of the three tabs
 };

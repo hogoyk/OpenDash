@@ -1,4 +1,5 @@
 #include "RewardUnlockLayer.h"
+#include "GameToolbox/rand.h"
 
 #include <cstdlib>
 
@@ -383,8 +384,8 @@ void RewardUnlockLayer::playRewardEffect()
 		Vector<FiniteTimeAction*> seq;
 		for (int i = 0; i < steps; i++)
 		{
-			const int ry = std::rand();
-			const int rx = std::rand();
+			const int ry = GameToolbox::crand();
+			const int rx = GameToolbox::crand();
 			const Vec2 d((((float)rx / 32767.f + (float)rx / 32767.f) - 1.f) * r, (((float)ry / 32767.f + (float)ry / 32767.f) - 1.f) * r);
 			seq.pushBack(MoveTo::create(0.f, origin + d));
 			seq.pushBack(DelayTime::create(0.03f));

@@ -23,6 +23,7 @@ namespace ax { extern bool g_axFastMenu; extern bool g_axSmoothFix; extern bool 
 #include <cstdlib>
 #include <fmt/format.h>
 #include <algorithm>
+#include <cmath>
 
 #include "axmol/platform/RenderView.h"
 #if AX_TARGET_PLATFORM == AX_PLATFORM_WIN32
@@ -35,12 +36,9 @@ namespace ax { extern bool g_axFastMenu; extern bool g_axSmoothFix; extern bool 
 #include "axmol/audio/AudioEngine.h"
 #include "OdOcclusion.h"
 #include "AchievementNotifier.h"
+#include "WindowLayout.h"
 
 USING_NS_AX;
-
-// GD's design resolution: 480 x 320 units
-static constexpr float kDesignWidth = 480.f;
-static constexpr float kDesignHeight = 320.f;
 
 void AppDelegate::initContextAttrs()
 {
@@ -77,18 +75,9 @@ int AppDelegate::applicationGetRefreshRate()
 	return 60;
 }
 
-// the design size the current scenes were laid out for (setupDesignResolution); web: kept, letterboxed, while resizing
-static ax::Vec2 s_layoutSize;
-
-// Fit the 480 x 320 design to the window: the design height stays fixed in a window at least as wide as the design's
-// aspect (it sees more width), the design width in a narrower one (more height).
 static void setupDesignResolution(RenderViewCore* view)
 {
-	const ax::Size window = view->getWindowSize();
-	const bool wideWindow = window.height / kDesignHeight <= window.width / kDesignWidth;
-	view->setDesignResolutionSize(kDesignWidth, kDesignHeight,
-		wideWindow ? ResolutionPolicy::FIXED_HEIGHT : ResolutionPolicy::FIXED_WIDTH);
-	s_layoutSize = view->getDesignResolutionSize();
+	WindowLayout::fit(view);
 }
 
 
@@ -110,56 +99,34 @@ static void setupTLSVerification()
 }
 
 bool AppDelegate::s_menuReady = false;
-static bool s_webRelayoutPending = false;
 
-bool AppDelegate::webTakePendingRelayout()
+// live part of a resize: scenes keep their layout, scaled to fit, until WindowLayout lays them out again
+void AppDelegate::applicationScreenSizeChanged(int, int)
 {
-	if (!s_webRelayoutPending) return false;
-	s_webRelayoutPending = false;
-	if (auto view = Director::getInstance()->getRenderView()) setupDesignResolution(view);
-	return true;
+	WindowLayout::resized();
 }
 
 #ifdef __EMSCRIPTEN__
-// web shell resize: rebuild the main menu at the new size (a running level stays letterboxed until it exits).
-// Emscripten's GLFW only notices a devicePixelRatio change through a startup media query, so re-sync it on every resize.
+// web shell resize, debounced by the page. Emscripten's GLFW only notices a devicePixelRatio change through a startup
+// media query, so re-sync it on every resize.
 EM_JS(void, od_sync_device_pixel_ratio_js, (), {
 	if (typeof GLFW === 'undefined' || !GLFW.active) return;
 	if (GLFW.scale !== GLFW.getDevicePixelRatio()) GLFW.onDevicePixelRatioChange();
 });
 
-// live part of a browser resize: scenes keep their layout, scaled to fit with bars; opendash_web_resize relays them out
-void AppDelegate::applicationScreenSizeChanged(int, int)
-{
-	auto view = Director::getInstance()->getRenderView();
-	if (view && s_layoutSize.width > 0 && s_layoutSize.height > 0)
-		view->setDesignResolutionSize(s_layoutSize.width, s_layoutSize.height, ResolutionPolicy::SHOW_ALL);
-}
-
-// the resize ended at the size the game is already laid out for (the window went back): drop the letterbox, no rebuild
+// the resize ended at the size the game is already laid out for (the window went back)
 extern "C" EMSCRIPTEN_KEEPALIVE void opendash_web_resize_settled()
 {
-	auto view = Director::getInstance()->getRenderView();
-	if (view && !PlayLayer::getInstance()) setupDesignResolution(view);
+	WindowLayout::settled();
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void opendash_web_resize(int w, int h)
 {
-	auto dir = Director::getInstance();
-	auto view = dir->getRenderView();
+	auto view = Director::getInstance()->getRenderView();
 	if (!view || w < 64 || h < 64) return;
 	od_sync_device_pixel_ratio_js();
-	const ax::Size keep = dir->getVisibleSize();
 	view->setWindowSize((float)w, (float)h);
-	if (PlayLayer::getInstance())
-	{
-		view->setDesignResolutionSize(keep.width, keep.height, ResolutionPolicy::SHOW_ALL);
-		s_webRelayoutPending = true;
-		return;
-	}
-	setupDesignResolution(view);
-	dir->getEventDispatcher()->dispatchCustomEvent(RenderView::EVENT_WINDOW_RESIZED, nullptr);
-	if (AppDelegate::s_menuReady) dir->replaceScene(MenuLayer::scene());
+	WindowLayout::settled();
 }
 #endif
 
@@ -275,6 +242,7 @@ bool AppDelegate::applicationDidFinishLaunching()
 	if (const char* f = odGetenv("OPENDASH_FPS")) director->setAnimationInterval(1.0f / std::max(1.f, (float)atof(f)));
 
 	setupDesignResolution(glView);
+	WindowLayout::start();
 
 	// the saved window mode (the test harnesses always keep the default 1280x720 window)
 	const bool harness = odGetenv("OPENDASH_REPLAY_QUEUE") || odGetenv("OPENDASH_REPLAY") ||
@@ -501,9 +469,32 @@ void AppDelegate::applyWindowSettings()
 	int mx = 0, my = 0;
 	glfwGetMonitorPos(monitor, &mx, &my);
 	const bool borderless = gm->getGameVariable("0170");
-	if (fullscreen && !borderless)
+	// Wayland: window sizes are in scaled units and positions are ignored, so a monitor-sized window overshoots on a
+	// scaled desktop; the compositor's fullscreen is borderless there and never changes the mode
+	const bool wayland = glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
+	if (fullscreen && (!borderless || wayland))
 	{
 		view->setFullscreen();   // exclusive, at the desktop mode
+	}
+	else if (wayland)
+	{
+		// resolutions are pixels, Wayland sizes scaled units (the scale arrives late: re-applied when it changes)
+		float sx = 1.f, sy = 1.f;
+		glfwGetWindowContentScale(win, &sx, &sy);
+		const int w = (int)std::lround(std::min(windowed.width, (float)mode->width) / std::max(sx, 1.f));
+		const int h = (int)std::lround(std::min(windowed.height, (float)mode->height) / std::max(sy, 1.f));
+		static int s_setW = 0, s_setH = 0;
+		s_setW = w;
+		s_setH = h;
+		glfwSetWindowAttrib(win, GLFW_DECORATED, GLFW_TRUE);
+		if (view->isFullscreen()) view->setWindowed(w, h, false);
+		else view->setWindowSize((float)w, (float)h);
+		glfwSetWindowContentScaleCallback(win, [](GLFWwindow* window, float, float) {
+			int cw = 0, ch = 0;
+			glfwGetWindowSize(window, &cw, &ch);
+			if (cw == s_setW && ch == s_setH && GameManager::getInstance()->getGameVariable("0025"))
+				AppDelegate::applyWindowSettings();
+		});
 	}
 	else
 	{

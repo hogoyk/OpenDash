@@ -152,6 +152,9 @@ bool showSpecialPopup(SpecialPopup kind, EditorObjectEntry* obj, const std::vect
 	case SpecialPopup::Teleport:
 		if (auto* ed = dynamic_cast<LevelEditorLayer*>(PlayLayer::getInstance())) return showTeleportPopup(obj, objs, id, ed->_gdSettings->f<uint8_t>(0x155) != 0);
 		return false;
+	case SpecialPopup::Gradient: return showSpecialPopup3(kind, obj, objs);
+	case SpecialPopup::Particle: return showCreateParticlePopup(obj, objs);   // CreateParticlePopup::create 0x5c11f0 with an empty string
+	case SpecialPopup::SmartBlock: return showSmartBlockPopup(obj, objs);
 	default: return showSpecialPopup2(kind, obj, objs);
 	}
 }
@@ -172,5 +175,5 @@ bool showObjectPopup(EditorUI* ui, EditorObjectEntry* obj, const std::vector<Edi
 		showPulsePopup(obj, objs);
 		return true;
 	}
-	return showTriggerPopup1(obj, objs, id) || showTriggerPopup2(obj, objs, id) || showTriggerPopup3(obj, objs, id) || showTriggerPopup4(obj, objs, id) || showTriggerPopup5(obj, objs, id, ed->_gdSettings->f<uint8_t>(0x155) != 0) || showTriggerPopup6(obj, objs, id) || showTriggerPopup7(obj, objs, id) || showTriggerPopup8(obj, objs, id) || showTriggerPopup9(obj, objs, id) || showShaderPopup(obj, objs, id);
+	return showTriggerPopup1(obj, objs, id) || showTriggerPopup2(obj, objs, id) || showTriggerPopup3(obj, objs, id) || showTriggerPopup4(obj, objs, id) || showTriggerPopup5(obj, objs, id, ed->_gdSettings->f<uint8_t>(0x155) != 0) || showTriggerPopup6(obj, objs, id) || showTriggerPopup7(obj, objs, id) || showTriggerPopup8(obj, objs, id) || showTriggerPopup9(obj, objs, id) || showShaderPopup(obj, objs, id) || showTriggerPopup12(obj, objs, id) || showTriggerPopup13(obj, objs, id) || showTriggerPopup14(obj, objs, id);
 }

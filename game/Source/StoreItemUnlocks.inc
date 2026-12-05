@@ -1,6 +1,6 @@
-// GENERATED from GD 2.209 GameStatsManager::createStoreItems (RVA 0x2d48e0): every addStoreItem(index, itemID,
-// unlockType, price, shop) call, extracted with tools/gdcallargs.py. Columns: index, itemID, unlockType, price,
-// shop (0 = shop, 1 = secret shop, 2 = community shop, 3 = mechanic, 4 = diamond shop). Do not hand-edit.
+// GENERATED from GD 2.2091 GameStatsManager::createStoreItems (RVA 0x2d7220): every addStoreItem (0x2d9f30) call in
+// order, read from the exe's disassembly. Columns: index, itemID, unlockType, price, shop
+// (0 = shop, 1 = secret shop, 2 = community shop, 3 = mechanic, 4 = diamond shop, 5 = paths). Do not hand-edit.
 {34, 79, 1, 500, 0},
 {1, 77, 1, 1000, 0},
 {2, 86, 1, 1000, 0},

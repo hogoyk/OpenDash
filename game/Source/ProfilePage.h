@@ -22,7 +22,7 @@ namespace ax
 
 // GD ProfilePage (2.209 RVA 0x54ca10 create, 0x54cc20 init, 0x54ee10 loadPageFromUserInfo)
 class ProfilePage : public PopupLayer, public GJSocialManager::UserInfoDelegate, public GJSocialManager::UploadActionDelegate,
-	public GameLevelManager::CommentDelegate, public GameLevelManager::CommentUploadDelegate
+	public GameLevelManager::CommentDelegate, public GameLevelManager::CommentUploadDelegate, public GJSocialManager::FollowDelegate
 {
 public:
 	~ProfilePage() override;
@@ -61,8 +61,10 @@ public:
 	void uploadActionFinished(int id, int type) override;
 	void uploadActionFailed(int id, int type) override;
 
-	// FUN_140553d10 / FUN_140553f00 (2.209 0x553d10): follow / unfollow (the heart), with the account gate
+	// 0x557a60: follow / unfollow, with the account gate; FollowDelegate 0x557cd0 / 0x558510
 	void onFollow(ax::Node* sender);
+	void followFinished(int accountID, bool follow) override;
+	void followFailed(int accountID, bool follow) override;
 	// FUN_140552dc0: "send messages" -> NewThreadPopup::openDirectMessage
 	void onMessages(ax::Node* sender);
 	// FUN_140553690 / FUN_140553900: block / unblock confirm dialogs
@@ -78,7 +80,7 @@ public:
 	void loadCommentsFailed(const std::string& key) override;
 	void commentUploadFinished(int id) override;
 	void commentUploadFailed(int id, GameLevelManager::CommentError error) override;
-	void commentDeleteFailed(int id, int page) override;
+	void commentDeleteFailed(int id, int commentID) override;
 
 private:
 	void addActionButtons(const GJUserScore& score);   // FUN_14054e6d0 (the friend / message / block / report row)
@@ -120,11 +122,11 @@ private:
 	ax::Label* _nameLabel = nullptr;       // +0x310
 	ax::Node* _statRow = nullptr;          // the stats row node (this_01 in loadPageFromUserInfo, y = H/2 + 85)
 	GDMenu* _buttonMenu = nullptr;         // +0x220 (CCMenu): close, arrows, follow, update, info buttons
-	MenuItemSpriteExtra* _heartBtn = nullptr;     // +0x308 follow heart (gj_heartOn/Off_001)
+	MenuItemSpriteExtra* _heartBtn = nullptr;     // m_followBtn: followBtnOn / Off_001
 	MenuItemSpriteExtra* _updateBtn = nullptr;    // +0x348 GJ_updateBtn_001
 	ax::Node* _iconRow = nullptr;          // SimplePlayer row
-	ax::Sprite* _heartSprite = nullptr;    // the heart's sprite (gj_heartOn/Off_001), swapped by setFollowVisual
-	ax::Sprite* _followTxt = nullptr;      // GJ_followTxt_001 (+0x330/+0x338 family), hidden while following
+	ax::Sprite* _heartSprite = nullptr;    // the follow button's sprite, swapped by setFollowVisual
+	ax::Sprite* _followTxt = nullptr;      // GJ_followTxt_001, created only when not following at init
 	std::vector<ax::Node*> _actionItems;   // the friend / message / block / report buttons (GD m_buttons +0x348)
 	std::vector<ax::Node*> _pageNodes;     // everything loadPageFromUserInfo adds (GD +0x348, cleared on reload)
 	MenuItemSpriteExtra* _prevBtn = nullptr;   // +0x2a0 comment arrows

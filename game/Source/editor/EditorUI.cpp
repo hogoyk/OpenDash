@@ -277,7 +277,7 @@ bool EditorUI::init(LevelEditorLayer* layer)
 	createMoveMenu();
 	updateEditMenu();
 	setupViewMenu();
-	// (reloadCustomItems' custom objects: not ported yet)
+	// (0x1afc20 here: toggleMode(2) below runs it too)
 
 	// the pause button alone in a CCMenu (z 10), m_volume +0x19c = 0
 	auto topMenu = GDMenu::create();
@@ -662,14 +662,14 @@ void EditorUI::editObject()
 			else if (id == -1) id = e->id();
 		}
 	if (showObjectPopup(this, one, one ? std::vector<EdObj*>{} : sel, id)) return;
-	// (ids whose own popup has no port yet: nothing)
+	// (ids GD opens a popup of their own for, which has no port yet: nothing)
 	static const std::set<int> kOwnPopup = {
-		0x11e, 0x11f, 0x294, 0x2cd, 0x2ce, 0x2e7, 0x385, 0x3ee, 0x3ef, 0x4f4, 0x533, 0x542, 0x543, 0x5f0, 0x631, 0x63b, 0x64b, 0x64c, 0x64d, 0x650,
-		0x713, 0x716, 0x717, 0x718, 0x719, 0x71a, 0x71b, 0x778, 0x779, 0x77a, 0x77b, 0x77c, 0x78b, 0x78c, 0x78d, 0x78e, 0x78f, 0x7df, 0x7e0, 0x80e, 0x812,
+		0x11e, 0x11f, 0x294, 0x385, 0x3ee, 0x3ef, 0x4f4, 0x533, 0x542, 0x543, 0x5f0, 0x631, 0x63b, 0x64b, 0x650,
+		0x713, 0x716, 0x717, 0x718, 0x719, 0x778, 0x779, 0x77a, 0x77b, 0x77c, 0x78b, 0x78c, 0x78d, 0x78e, 0x78f, 0x7df, 0x7e0, 0x80e, 0x812,
 		0x813, 0x814, 0x815, 0xb53, 0xb54, 0xb55, 0xbbe, 0xbbf, 0xbc0, 0xbc1, 0xbc2, 0xbc3, 0xbc4, 0xbc5, 0xbc6, 0xbc7, 0xbc8, 0xbc9, 0xbca, 0xbcb, 0xbcc,
 		0xbcd, 0xbce, 0xbcf, 0xbd0, 0xbd5, 0xbd6, 0xbd7, 0xbd8, 0xbd9, 0xe10, 0xe12, 0xe13, 0xe14, 0xe15, 0xe16, 0xe17, 0xe18, 0xe19, 0xe1c, 0xe1d, 0xe1e,
 		0xe1f, 0xe21, 0xe22, 0xe23, 0xe24, 0xe38, 0xe39, 0xe3a, 0xe3d, 0xe47, 0xe4c, 0xe4d, 0xe4e, 0xe4f, 0xc, 0xd, 0x2f, 0x6f, 0x8e, 200, 0xc9, 0xca, 0xcb,
-		0x536, 0x7dd, 0x7de};
+		0x536};
 	if (kOwnPopup.count(id)) return;
 	editObjectFallback(one, sel, id);
 }
@@ -816,20 +816,31 @@ void EditorUI::toggleSpecialEditButtons(bool force)
 	updateGridNodeSize();
 }
 
-// onHideUI (0x1b3ca0) / onShowUI (0x1b3d10) -> 0x1b3e20. NOT yet checked in full (TODO): +0x67d / +0x67e, the UI items
+// onHideUI (0x1b3ca0): not while paused (+0x67c) or hidden; +0x67d and +0x67e on, 0x1b3e20(false).
+// onShowUI (0x1b3d10): not while paused; both off, the delete menu (mode 1), updateDeleteButtons, updateCreateMenu, the
+// d-pad / legacy bar (0x1ba2a0's rule), the view bar (mode 4), 0x1b3e20(true). (The cursor, CursorManager 0xc2 / 0xbd:
+// not ported)
 void EditorUI::showUI(bool show)
 {
-	_uiHidden = !show;
-	_hideModeMenus = !show;
-	_showUIButton = !show;
-	for (auto* n : _uiItems) n->setVisible(show);
-	if (_showUIMenu) _showUIMenu->setVisible(!show);
-	if (show) reloadCustomItems();
-	else
+	if (_paused) return;
+	if (!show)
 	{
-		updateCreateMenu(false);
-		updateEditMenu();
+		if (_hideModeMenus) return;
+		_uiHidden = true;
+		_hideModeMenus = true;
+		_showUIButton = true;
+		showPlaytestUI(false);
+		return;
 	}
+	_uiHidden = false;
+	_hideModeMenus = false;
+	_showUIButton = false;
+	if (_deleteMenu) _deleteMenu->setVisible(_selectedMode == 1);
+	updateDeleteButtons();
+	updateCreateMenu(false);
+	updateEditMenu();
+	if (_viewBar) _viewBar->setVisible(_selectedMode == 4);
+	showPlaytestUI(true);
 }
 
 // EditorUI::onPlaytest (0x1b4770): not running -> edit mode, nothing selected; running -> pause, paused -> resume, else
@@ -1376,7 +1387,38 @@ EdObj* EditorUI::onCreateObject(int id)
 		n->setPosition(cell);
 		_swipePositions.emplace_back(n);
 	}
-	if (id < 1) return nullptr;   // (custom objects: GameManager::stringForCustomObject + pasteObjects - not ported yet)
+	if (id < 1)
+	{
+		// a custom object: its string pasted (and selected), moved so its group parent (+0x486), else its centre, is on the
+		// cell; when the selection before was the same custom object turned, the copy is turned the same way
+		const std::vector<EdObj*> before = _selectedObject ? std::vector<EdObj*>{_selectedObject} : _selectedObjects;
+		const std::string str = GameManager::getInstance()->stringForCustomObject(id);
+		// (+0x2f4: the editor statistics' per-gesture count - not kept)
+		_touchMovedFlag = true;
+		const std::vector<EdObj*> made = pasteObjects(str, false);
+		if (made.empty()) return nullptr;
+		auto parentIn = [](const std::vector<EdObj*>& v) -> EdObj* {
+			for (EdObj* o : v)
+				if (o->gd->f<bool>(0x486)) return o;
+			return nullptr;
+		};
+		Vec2 target = cell;
+		if (EdObj* parent = parentIn(made)) target = cell + (centerOfObjects(made, false) - parent->getPosition());
+		repositionObjectsToCenter(made, target, false);
+		if (made.size() != before.size()) return nullptr;
+		EdObj* was = parentIn(before);
+		EdObj* now = parentIn(made);
+		if (!was || !now || was->id() != now->id() || was->getRotation() == now->getRotation()) return nullptr;
+		const int turn = (int)(was->getRotation() - now->getRotation());
+		if (turn % 90 != 0)
+			for (EdObj* o : made)
+			{
+				const int t = o->objectType();
+				if ((t == 0 || t == 21 || t == 25) && !o->gd->f<bool>(0x4c6)) return nullptr;
+			}
+		rotateObjects(made, (float)turn, Vec2(0.f, 0.f), false);   // (0x90a6e8 = (0, 0): rotateObjects' "no centre")
+		return nullptr;
+	}
 	// (+0x2f4: the editor statistics' per-gesture count, LevelEditorLayer +0x3c50 / +0x3c70 - not kept)
 	_touchMovedFlag = true;
 	EdObj* o = createObject(id, p);
@@ -1525,7 +1567,7 @@ void EditorUI::onDelete()
 	_deleteList.clear();
 	if (!_selectedObject && _selectedObjects.empty()) hideTransformControls();
 	updateObjectInfoLabel();
-	// (vtable +0x1b0 slot 5, 0x202e80: the scale control's state - not ported)
+	updateScaleControl();   // (vtable +0x1b0 slot 5, 0x202e80)
 }
 
 // EditorUI::onDeleteSelected (0x1b0990): the selected object (if the delete filter allows it: one Delete undo) or every
@@ -1629,7 +1671,17 @@ void EditorUI::selectObject(EdObj* obj, bool ignoreFilter)
 {
 	if (!obj) return;
 	if (!ignoreFilter && !canSelectObject(obj)) return;
-	// (the sticky-group selection: not ported yet)
+	// 0x1c7490: an object of a linked group (+0x370, more than one object) selects through selectObjects
+	if (_stickyControls && !_gv0180 && 0 < obj->gd->f<int>(0x370))
+	{
+		auto it = _editorLayer->_stickyGroups.find(obj->gd->f<int>(0x370));
+		if (it != _editorLayer->_stickyGroups.end() && it->second.size() > 1)
+		{
+			deselectAll();
+			selectObjects({obj}, false);
+			return;
+		}
+	}
 	_selectedNow = true;
 	deselectAll();
 	_selectedObject = obj;
@@ -1857,11 +1909,12 @@ void EditorUI::onDeselectAll()
 }
 
 // EditorUI 0x1b3b60: without a selection the rotation / scale / transform controls hidden; the info label; the scale
-// control's state (vtable +0x1b0 slot 5, 0x202e80: not ported)
+// control's values (vtable +0x1b0 slot 5, 0x202e80)
 void EditorUI::selectionChanged()
 {
 	if (!_selectedObject && _selectedObjects.empty()) hideTransformControls();
 	updateObjectInfoLabel();
+	updateScaleControl();
 }
 
 // EditorUI 0x1c96e0: with the live colour (+0x650) or HSV (+0x658) overlay open, it is reopened for the new selection
@@ -1869,7 +1922,7 @@ void EditorUI::selectionChanged()
 void EditorUI::refreshLiveSelect() {}
 
 // EditorUI::createUndoObject (0x1b37e0): Transform = the selected object's GameObjectCopy, or the selected objects'
-// (+0x51 / +0x54: the transform control's state when shown - not ported); unless noAdd, pushed
+// (with the transform control shown, its state: +0x54, +0x51 = 1); unless noAdd, pushed
 EditorUndoPtr EditorUI::createUndoObject(bool noAdd)
 {
 	EditorUndoPtr u;
@@ -1881,6 +1934,7 @@ EditorUndoPtr EditorUI::createUndoObject(bool noAdd)
 		u->hasArray = true;
 		for (EdObj* o : _selectedObjects) u->copies.push_back(EditorObjectCopy::create(o));
 	}
+	if (u && _transformControl && _transformControl->isVisible()) storeTransformUndo(*u);
 	if (!noAdd) _editorLayer->pushUndo(u);
 	return u;
 }
@@ -1893,12 +1947,17 @@ void EditorUI::createUndoSelectObject(bool chained)
 	_editorLayer->pushUndo(u);
 }
 
-// the undo / redo buttons (0x1b3bc0 / 0x1b3c30): LevelEditorLayer::undoLastAction / redoLastAction, updateButtons, the
-// rotation control re-placed when shown (not ported), 0x1b3b60
+// the undo / redo buttons (0x1b3bc0 / 0x1b3c30): LevelEditorLayer::undoLastAction / redoLastAction, updateButtons, a
+// shown rotation control placed again (+0x338 = 1, 0x2025e0), 0x1b3b60. (The cursor: not ported)
 void EditorUI::onUndo()
 {
 	_editorLayer->undoLastAction();
 	updateButtons();
+	if (_rotationControl && _rotationControl->isVisible())
+	{
+		_selectionChanged = true;
+		activateRotationControl();
+	}
 	selectionChanged();
 }
 
@@ -1906,6 +1965,11 @@ void EditorUI::onRedo()
 {
 	_editorLayer->redoLastAction();
 	updateButtons();
+	if (_rotationControl && _rotationControl->isVisible())
+	{
+		_selectionChanged = true;
+		activateRotationControl();
+	}
 	selectionChanged();
 }
 
@@ -1932,7 +1996,7 @@ void EditorUI::moveObject(EdObj* obj, Vec2 delta)
 }
 
 // EditorUI 0x1feb10 (via 0x1feae0, the button's tag): moveForCommand; one object: a Transform undo with its copy, moved;
-// several: createUndoObject, each moved; then (the transform / rotation controls: not ported), updateButtons
+// several: createUndoObject, each moved; then the transform / rotation / scale controls, updateButtons
 void EditorUI::moveObjectCall(int command)
 {
 	if (!_selectedObject && _selectedObjects.empty()) return;
@@ -1947,6 +2011,13 @@ void EditorUI::moveObjectCall(int command)
 	{
 		createUndoObject(false);
 		for (EdObj* o : std::vector<EdObj*>(_selectedObjects)) moveObject(o, d);
+	}
+	// a shown transform control: its position + d, then 0x1a5880
+	if (_transformControl && _transformControl->isVisible())
+	{
+		_transformWorld += d;
+		_controlsOffset += d;
+		_transformControl->anchorDragged();
 	}
 	if (_rotationControl && _rotationControl->isVisible())
 	{
@@ -2005,115 +2076,256 @@ Vec2 EditorUI::moveForCommand(int command)
 }
 
 
-// copyObjects (0x1c5700). NOT yet checked against the exe (TODO): the objects' save strings ';'-joined
-std::string EditorUI::copyObjects(const std::vector<EdObj*>& objs)
+// the editor's split (0x1c5360): every piece between separators, a trailing empty one dropped
+static std::vector<std::string> splitPieces(const std::string& s, char sep)
 {
-	std::string out;
-	for (EdObj* o : objs)
+	std::vector<std::string> out;
+	size_t from = 0;
+	for (;;)
 	{
-		const std::string s = _editorLayer->objectSaveString(o);
-		if (s.empty()) continue;
-		out += s;
-		out += ';';
+		const size_t at = s.find(sep, from);
+		const std::string piece = s.substr(from, at == std::string::npos ? std::string::npos : at - from);
+		if (!piece.empty() || from != s.size()) out.push_back(piece);
+		if (at == std::string::npos) break;
+		from = at + 1;
 	}
 	return out;
 }
 
-// pasteObjects (0x1c6100). NOT yet checked against the exe (TODO): each piece as a new object, one Paste undo
-std::vector<EdObj*> EditorUI::pasteObjects(const std::string& str, bool withUndo)
+// copyObjects (0x1c5700): unless noSort the objects sorted by uniqueID in place (qsort 0x19f2e0); each one but a 749
+// teleport target as its save string + ";" (a 3032 keyframe with +0x754 one higher while it is written)
+std::string EditorUI::copyObjects(std::vector<EdObj*>& objs, bool noSort)
+{
+	if (!noSort) std::sort(objs.begin(), objs.end(), [](EdObj* a, EdObj* b) { return a->uniqueID() < b->uniqueID(); });
+	std::string out;
+	for (EdObj* o : objs)
+	{
+		if (o->id() == 0x2ed) continue;
+		if (o->id() == 0xbd8) o->gd->f<int>(0x754)++;
+		out += _editorLayer->objectSaveString(o);
+		out += ';';
+		if (o->id() == 0xbd8) o->gd->f<int>(0x754)--;
+	}
+	return out;
+}
+
+// LevelEditorLayer::createObjectsFromString (0x3f0150): an empty string makes nothing; the redo list cleared; each piece
+// (while below 80000 objects, unless noLimit) as a new object (no 142, no fourth 1329); with a current editor layer a
+// copy on neither of its layers moves to it (not while +0x39d8); stopped by the limit: the Max Objects alert
+std::vector<EdObj*> EditorUI::createObjectsFromString(const std::string& str, bool noLimit)
 {
 	std::vector<EdObj*> made;
-	_editorLayer->beginPasteParents();
-	size_t pos = 0;
-	while (pos < str.size())
+	if (str.empty()) return made;
+	LevelEditorLayer& L = *_editorLayer;
+	L._redoObjects.clear();
+	for (const std::string& piece : splitPieces(str, ';'))
 	{
-		size_t semi = str.find(';', pos);
-		const std::string piece = str.substr(pos, semi == std::string::npos ? std::string::npos : semi - pos);
-		pos = semi == std::string::npos ? str.size() : semi + 1;
-		if (piece.empty()) continue;
-		if (EdObj* o = _editorLayer->addObjectFromString(piece)) made.push_back(o);
+		if (!noLimit && 80000 <= L.objectCount())
+		{
+			showMaxError();
+			break;
+		}
+		EdObj* o = L.addObjectFromString(piece);
+		if (!o) continue;
+		gdobj::GDObj& g = *o->gd;
+		const short cur = L._currentLayer;
+		if (cur != -1 && !_keepPasteLayer && g.f<short>(0x4ba) != cur && g.f<short>(0x4bc) != cur) g.f<short>(0x4ba) = cur;
+		made.push_back(o);
 	}
-	_editorLayer->endPasteParents();
-	if (withUndo && !made.empty()) _editorLayer->pushUndo(LevelEditorLayer::makeUndoWithArray(made, EditorUndoCommand::Paste));
 	return made;
 }
 
-namespace { std::string s_clipboard; }   // (GameManager's editor clipboard)
-
-// onDuplicate (0x1c5520). NOT yet checked against the exe (TODO): copy + paste in place, the copies selected
-void EditorUI::onDuplicate()
+// LevelEditorLayer 0x3f4410: with locked layers, the first locked layer a piece would land on (keys 20 / 61, the current
+// editor layer as createObjectsFromString moves it), else -1
+static int lockedLayerForPaste(LevelEditorLayer& L, const std::string& str, bool keepLayer)
 {
-	auto objs = getSelectedObjects();
-	if (objs.empty()) return;
-	const std::string s = copyObjects(objs);
-	createUndoSelectObject(false);
-	deselectAll();
-	auto made = pasteObjects(s, true);
-	selectObjects(made, true);
-	updateButtons();
+	if (L._lockedLayerCount == 0) return -1;
+	for (const std::string& piece : splitPieces(str, ';'))
+	{
+		const std::vector<std::string> kv = splitPieces(piece, ',');
+		int l1 = 0, l2 = 0;
+		for (size_t i = 0; i + 1 < kv.size(); i += 2)
+		{
+			const int k = std::atoi(kv[i].c_str());
+			if (k == 20) l1 = std::atoi(kv[i + 1].c_str());
+			else if (k == 61) l2 = std::atoi(kv[i + 1].c_str());
+		}
+		const int cur = L._currentLayer;
+		if (cur != -1 && !keepLayer && l1 != cur && l2 != cur) l1 = cur;
+		const int c1 = std::clamp(l1, 0, 9999), c2 = std::clamp(l2, 0, 9999);
+		if (L._lockedLayers[c1]) return c1;
+		if (c2 != 0 && L._lockedLayers[c2]) return c2;
+	}
+	return -1;
 }
 
-// onCopy (0x1c5c50). NOT yet checked against the exe (TODO)
-void EditorUI::onCopy()
+// pasteObjects (0x1c6100, without its colour part - pasteObjectsWithColor): a locked target layer stops it ("Layer %i is
+// locked."); the objects made with the group parents kept apart (+0xf98), no object limit with the level's +0x511 (k93);
+// unless noUndo one Paste undo; the copies selected: one by selectObject, several straight into the selection, all
+// (0, 255, 255); their linked groups made new
+std::vector<EdObj*> EditorUI::pasteObjects(const std::string& str, bool noUndo)
 {
-	auto objs = getSelectedObjects();
-	if (objs.empty()) return;
-	s_clipboard = copyObjects(objs);
-	updateButtons();
-}
-
-// onPaste (0x1c5e20). NOT yet checked against the exe (TODO): the copies centred on the view's centre cell
-void EditorUI::onPaste()
-{
-	if (s_clipboard.empty()) return;
-	createUndoSelectObject(false);
-	deselectAll();
-	auto made = pasteObjects(s_clipboard.substr(0, s_clipboard.find('#')), true);
+	LevelEditorLayer& L = *_editorLayer;
+	const int locked = lockedLayerForPaste(L, str, _keepPasteLayer);
+	if (locked != -1)
+	{
+		showNotification(fmt::format("Layer {} is locked.", locked));   // 0x1c20c0 (tag 127: the replaced popup's fade - not ported)
+		return {};
+	}
+	L.beginPasteParents();
+	GJGameLevel* level = L.getLevel();
+	std::vector<EdObj*> made = createObjectsFromString(str, level && level->coderBool("k93"));
+	L.endPasteParents();
+	if (str.empty()) return made;
+	// (+0x3c34: the editor statistics' pasted count - not kept)
+	if (!noUndo) L.pushUndo(LevelEditorLayer::makeUndoWithArray(made, EditorUndoCommand::Paste));
 	if (!made.empty())
 	{
-		Vec2 c(0.f, 0.f);
-		for (EdObj* o : made) c += o->getPosition();
-		c = c / (float)made.size();
-		const Size win = Director::getInstance()->getVisibleSize();
-		const Vec2 target = gridPosition(screenToWorld(Vec2(win.width * 0.5f, win.height * 0.5f)));
-		const Vec2 delta(std::round((target.x - c.x) / 30.f) * 30.f, std::round((target.y - c.y) / 30.f) * 30.f);
-		for (EdObj* o : made) moveObject(o, delta);
+		deselectAll();
+		if (made.size() == 1)
+		{
+			selectObject(made[0], false);
+			if (_selectedObject) L.selectObjectColor(_selectedObject, Color32(0, 255, 255, 255));
+		}
+		else
+			for (EdObj* o : made)
+			{
+				_selectedObjects.push_back(o);
+				L.selectObjectColor(o, Color32(0, 255, 255, 255));
+			}
+		assignNewStickyGroups(made);
 	}
-	selectObjects(made, true);
+	return made;
+}
+
+// GJBaseGameLayer::assignNewStickyGroups (0x32d4f0): the objects by linked group (a CCDictionary: insertion order), each
+// set ungrouped and grouped again (a new group)
+void EditorUI::assignNewStickyGroups(const std::vector<EdObj*>& objs)
+{
+	std::vector<std::pair<int, std::vector<EdObj*>>> groups;
+	for (EdObj* o : objs)
+	{
+		const int k = o->gd->f<int>(0x370);
+		if (k <= 0) continue;
+		auto it = std::find_if(groups.begin(), groups.end(), [k](const auto& g) { return g.first == k; });
+		if (it == groups.end()) groups.push_back({k, {o}});
+		else it->second.push_back(o);
+	}
+	for (auto& [k, list] : groups)
+	{
+		_editorLayer->ungroupStickyObjects(list);
+		_editorLayer->groupStickyObjects(list);
+	}
+}
+
+// 0x1c73f0: every object moved by center - centerOfObjects(objs)
+void EditorUI::repositionObjectsToCenter(const std::vector<EdObj*>& objs, Vec2 center, bool ignoreCenterObject)
+{
+	const Vec2 d = center - centerOfObjects(objs, ignoreCenterObject);
+	for (EdObj* o : objs) moveObject(o, d);
+}
+
+namespace
+{
+	std::string s_clipboard;   // GameManager +0x208 (not saved)
+	int s_clipboardCount = 0;  // GameManager +0x228: the selection's size when copied (0 for a single object)
+}
+
+// onDuplicate (0x1c5520): the object limits (count + the selection's size: above 80000 needs k93 and k69, above 40000
+// k69); copy + paste in place with the copies on their own editor layers (+0x39d8); no select undo, no move
+void EditorUI::onDuplicate()
+{
+	if (!_selectedObject && _selectedObjects.empty()) return;
+	// (CursorManager 0x67: not ported)
+	LevelEditorLayer& L = *_editorLayer;
+	GJGameLevel* level = L.getLevel();
+	const int count = L.objectCount() + (int)_selectedObjects.size();
+	if (count > 80000 && !(level && level->coderBool("k93")))
+	{
+		showMaxError();
+		return;
+	}
+	if (count > 40000 && !(level && level->coderBool("k69")))
+	{
+		showMaxBasicError();
+		return;
+	}
+	std::vector<EdObj*> one{_selectedObject};
+	const std::string s = copyObjects(_selectedObjects.empty() ? one : _selectedObjects, false);
+	_keepPasteLayer = true;
+	pasteObjects(s, false);
+	_keepPasteLayer = false;
+	// (the editor statistics +0x3c3c: not kept)
 	updateButtons();
+	updateObjectInfoLabel();
+}
+
+// 0x1c5ca0: the selection (not a lone 749) copied into the clipboard, with its size; updateButtons
+void EditorUI::copyToClipboard(bool withColor)
+{
+	if (!_selectedObject && _selectedObjects.empty()) return;
+	if (_selectedObject && _selectedObject->id() == 0x2ed) return;
+	std::vector<EdObj*> one{_selectedObject};
+	std::vector<EdObj*>& objs = _selectedObjects.empty() ? one : _selectedObjects;
+	if (withColor)
+	{
+		// (copyObjects sorts the array in place by uniqueID before it collects the colours)
+		std::sort(objs.begin(), objs.end(), [](EdObj* a, EdObj* b) { return a->uniqueID() < b->uniqueID(); });
+		s_clipboard = copyObjectsWithColor(objs);
+	}
+	else
+		s_clipboard = copyObjects(objs, false);
+	s_clipboardCount = (int)_selectedObjects.size();
+	updateButtons();
+}
+
+// 0x1c5ea0: the object limits with the copied count; pasteObjects, the copies centred on the view's centre cell
+// (gridPosition of (W / 2, barH / 2 + H / 2)); updateButtons, the info label
+void EditorUI::pasteFromClipboard(bool withColor)
+{
+	if (s_clipboard.empty()) return;
+	LevelEditorLayer& L = *_editorLayer;
+	GJGameLevel* level = L.getLevel();
+	const int count = s_clipboardCount + L.objectCount();
+	if (count > 80000 && !(level && level->coderBool("k93")))
+	{
+		showMaxError();
+		return;
+	}
+	if (count > 40000 && !(level && level->coderBool("k69")))
+	{
+		showMaxBasicError();
+		return;
+	}
+	const std::vector<EdObj*> made = withColor ? pasteObjectsWithColor(s_clipboard) : pasteObjects(s_clipboard, false);
+	// (the editor statistics +0x3c3c: not kept)
+	if (!made.empty())
+	{
+		const Size win = Director::getInstance()->getVisibleSize();
+		const Vec2 target = gridPosition(screenToWorld(Vec2(win.width * 0.5f, _toolbarHeight * 0.5f + win.height * 0.5f)));
+		repositionObjectsToCenter(made, target, false);
+	}
+	updateButtons();
+	updateObjectInfoLabel();
+}
+
+// onCopy (0x1c5c50) / onPaste (0x1c5e20): (CursorManager 0x6e / 0x6f: not ported)
+void EditorUI::onCopy()
+{
+	if (_selectedObject || !_selectedObjects.empty()) copyToClipboard(false);
+}
+
+void EditorUI::onPaste()
+{
+	if (!s_clipboard.empty()) pasteFromClipboard(false);
 }
 
 bool EditorUI::hasClipboard() const { return !s_clipboard.empty(); }
 
-// FUN_1401c5ca0, the colour flag on
-void EditorUI::onCopyWithColor()
-{
-	auto objs = getSelectedObjects();
-	if (objs.empty()) return;
-	s_clipboard = copyObjectsWithColor(objs);
-	updateButtons();
-}
+// FUN_1401c5ca0 / FUN_1401c5ea0 with the colour flag
+void EditorUI::onCopyWithColor() { copyToClipboard(true); }
 
-// FUN_1401c5ea0, the colour flag on: as onPaste
-void EditorUI::onPasteWithColor()
-{
-	if (s_clipboard.empty()) return;
-	createUndoSelectObject(false);
-	deselectAll();
-	auto made = pasteObjectsWithColor(s_clipboard);
-	if (!made.empty())
-	{
-		Vec2 c(0.f, 0.f);
-		for (EdObj* o : made) c += o->getPosition();
-		c = c / (float)made.size();
-		const Size win = Director::getInstance()->getVisibleSize();
-		const Vec2 target = gridPosition(screenToWorld(Vec2(win.width * 0.5f, win.height * 0.5f)));
-		const Vec2 delta(std::round((target.x - c.x) / 30.f) * 30.f, std::round((target.y - c.y) / 30.f) * 30.f);
-		for (EdObj* o : made) moveObject(o, delta);
-	}
-	selectObjects(made, true);
-	updateButtons();
-}
+void EditorUI::onPasteWithColor() { pasteFromClipboard(true); }
 
 bool isMirroredOffsetObject(int id) { return mirroredOffsetObject(id); }
 
@@ -2288,17 +2500,156 @@ void EditorUI::optionsChanged()
 	_increaseScale = gm->getGameVariable("0112");
 }
 
-// updateObjectInfoLabel (0x1aea40). NOT yet checked against the exe (TODO)
+// updateObjectInfoLabel (0x1aea40), with gv 0041: the selection's colours ("C: " / "C1: \nC2: "; several objects: "?" where
+// they differ), up to 5 groups ("(g)" where not every object has it, "*" = this object is the group's parent), the z layer
+// / z order, the editor layers ("EL: "), up to 5 control IDs, a lone trigger's order + points, the selection's size
 void EditorUI::updateObjectInfoLabel()
 {
+	if (!GameManager::getInstance()->getGameVariable("0041")) return;
 	if (!_objectInfoLabel) return;
+	constexpr int kMixed = -10001;
+	// the colour shown as main / detail (0x450 / 0x458: {id, default}; id 0 or = default -> default)
+	auto chan = [](const gdobj::GDObj& g, int off) -> const int* { return (const int*)(uintptr_t)g.f<uint64_t>(off); };
+	auto resolve = [](const int* c) { return (c[1] == c[0] || c[0] == 0) ? c[1] : c[0]; };
+	auto twoColors = [&](const gdobj::GDObj& g) {
+		const short cct = g.f<short>(0x418);
+		const bool notColorable = cct ? cct == 1 : g.f<bool>(0x514);
+		const int* m = chan(g, 0x450);
+		return notColorable || g.f<uint64_t>(0x380) != 0 || (m && (m[1] == 1004 || m[1] == 0));
+	};
+	int count = 0;   // +0x3b0's count (0 for a lone object)
+	int mainC = -2, detailC = -2, zLayer = -1, zOrder = -1, layer1 = -1, layer2 = -1;
+	auto zLayerOf = [](const gdobj::GDObj& g) { return g.f<int>(0x46c) ? g.f<int>(0x46c) : g.f<int>(0x464); };
+	auto zOrderOf = [](const gdobj::GDObj& g) { return g.f<int>(0x470) ? g.f<int>(0x470) : g.f<int>(0x420); };
+	if (!_selectedObjects.empty())
+	{
+		count = (int)_selectedObjects.size();
+		auto merge = [&](int& acc, int v, int unset) {
+			if (acc == kMixed) return;
+			if (acc == unset) acc = v;
+			else if (acc != v) acc = kMixed;
+		};
+		for (EdObj* o : _selectedObjects)
+		{
+			const gdobj::GDObj& g = *o->gd;
+			const bool two = twoColors(g);
+			if (mainC != kMixed && two)
+				if (const int* m = chan(g, 0x450)) merge(mainC, resolve(m), -2);
+			if (detailC != kMixed)
+				if (const int* d = two ? chan(g, 0x458) : chan(g, 0x450)) merge(detailC, resolve(d), -2);
+			merge(zLayer, zLayerOf(g), -1);
+			merge(zOrder, zOrderOf(g), -1);
+			merge(layer1, g.f<short>(0x4ba), -1);
+			merge(layer2, g.f<short>(0x4bc), -1);
+		}
+	}
+	else
+	{
+		if (!_selectedObject)
+		{
+			_objectInfoLabel->setString(" ");
+			return;
+		}
+		const gdobj::GDObj& g = *_selectedObject->gd;
+		const bool two = twoColors(g);
+		const int* m = chan(g, 0x450);
+		mainC = two && m ? resolve(m) : -2;
+		const int* d = two ? chan(g, 0x458) : m;
+		detailC = d ? resolve(d) : -2;
+		zLayer = zLayerOf(g);
+		zOrder = zOrderOf(g);
+		layer1 = g.f<short>(0x4ba);
+		layer2 = g.f<short>(0x4bc);
+	}
+	// the groups (count per group, the groups this object parents) and the triggers' control IDs (+0x698)
+	std::map<int, int> groups, cids;
+	std::set<int> parents;
+	int groupEntries = 0;
+	const std::vector<EdObj*> objs = _selectedObjects.empty() ? std::vector<EdObj*>{_selectedObject} : _selectedObjects;
+	for (EdObj* o : objs)
+	{
+		const gdobj::GDObj& g = *o->gd;
+		const int n = g.f<short>(0x498);
+		for (int i = 0; i < n; i++)
+		{
+			const int group = i <= 9 && i < (int)g.groups.size() ? g.groups[i] : 0;
+			groups[group]++;
+			if (g.f<bool>(0x49a))
+			{
+				auto it = _editorLayer->_groupParents.find(group);
+				if (it != _editorLayer->_groupParents.end() && !it->second.empty() && it->second[0] == o) parents.insert(group);
+			}
+			groupEntries++;
+		}
+		if (g.f<int>(0x4e8) == 1 && g.f<int>(0x698) > 0) cids[g.f<int>(0x698)]++;
+	}
+	auto colorText = [](int c) { return c < 1000 ? fmt::format("{}", c) : specialColorName(c); };
+	const std::string mainS = mainC == -2 ? "-" : mainC == kMixed ? "?" : colorText(mainC);
+	const std::string detailS = detailC == -2 ? "-" : detailC == kMixed ? "?" : detailC < 0 ? "-" : colorText(detailC);
 	std::string s;
-	if (_selectedObject)
-		s = fmt::format("ObjectID: {}\nX: {}\nY: {}\nRot: {}", _selectedObject->id(), _selectedObject->getPosition().x,
-						_selectedObject->getPosition().y - 90.f, _selectedObject->getRotation());
-	else if (!_selectedObjects.empty())
-		s = fmt::format("Objects: {}", _selectedObjects.size());
-	_objectInfoLabel->setString(s.empty() ? " " : s);
+	if (detailC == -2 || mainC == -2)
+		s += "C: " + (detailC == -2 ? mainS : detailS) + "\n";
+	else
+		s += fmt::format("C1: {}\nC2: {}\n", mainS, detailS);
+	if (groupEntries > 0)
+	{
+		s += "G: ";
+		int shown = 0;
+		for (const auto& [group, n] : groups)
+		{
+			if (shown) s += ",";
+			const std::string mark = parents.count(group) ? "*" : "";
+			s += n >= (int)objs.size() ? fmt::format("{}{}", group, mark) : fmt::format("({}{})", group, mark);
+			if (++shown >= 5) break;
+		}
+		if (groups.size() > 5) s += "...";
+		s += "\n";
+	}
+	const char* layerS = "?";
+	switch (zLayer)
+	{
+	case -5: layerS = "B5"; break;
+	case -3: layerS = "B4"; break;
+	case -1: layerS = "B3"; break;
+	case 1: layerS = "B2"; break;
+	case 3: layerS = "B1"; break;
+	case 5: layerS = "T1"; break;
+	case 7: layerS = "T2"; break;
+	case 9: layerS = "T3"; break;
+	case 11: layerS = "T4"; break;
+	default: break;
+	}
+	const std::string zS = zOrder == kMixed ? "?" : fmt::format("{}", zOrder);
+	s += fmt::format("Layer: {}\nZ: {}\n", layerS, zS);
+	std::string el;
+	if (layer1 && layer1 != kMixed) el += fmt::format("{}", layer1);
+	if (layer2 && layer2 != kMixed) el += el.empty() ? fmt::format("{}", layer1) : fmt::format(", {}", layer2);   // (GD: layer 1 here)
+	if (!el.empty()) s += fmt::format("EL: {}\n", el);
+	if (!cids.empty())
+	{
+		s += "CID: ";
+		int shown = 0;
+		for (const auto& [cid, n] : cids)
+		{
+			const bool all = n >= (int)objs.size();
+			if (shown) s += ",";
+			if (!all) s += "(";
+			s += fmt::format("{}", cid);
+			if (!all) s += ")";
+			if (++shown >= 5) break;
+		}
+		if (cids.size() > 5) s += "...";
+		s += "\n";
+	}
+	if (_selectedObject && _selectedObject->gd->f<int>(0x4e8) == 1)
+	{
+		const gdobj::GDObj& g = *_selectedObject->gd;
+		if (g.f<uint64_t>(0x6fc) != 0) s += fmt::format("Order: {},{}\n", g.f<int>(0x700), g.f<int>(0x6fc));
+		const Vec2 p = _selectedObject->getPosition();
+		s += fmt::format("{:.1f} {:.1f}, {:.1f} {:.1f}\n", p.x, p.y, g.f<float>(0x708), g.f<float>(0x70c));
+	}
+	if (count > 1) s += fmt::format("Objects: {}", count);
+	_objectInfoLabel->setString(s);
 }
 
 // EditorUI::toggleObjectInfoLabel (0x1ae9b0): the label shown with gv 0041, refreshed when shown
@@ -2471,15 +2822,19 @@ void EditorUI::setupCreateMenu()
 	int t = 0;
 	for (const GDEditorTab& tab : kEditorTabs)
 	{
+		const bool custom = std::string(tab.icon) == "custom";
 		std::vector<Node*> items;
-		for (int i = 0; i < tab.count; i++) items.push_back(getCreateBtn(tab.items[i].id, tab.items[i].bg));
+		if (custom)
+			items = createCustomItems();   // (0x1f6210: the custom tab's bar is +0x2a0)
+		else
+			for (int i = 0; i < tab.count; i++) items.push_back(getCreateBtn(tab.items[i].id, tab.items[i].bg));
 		auto* bar = EditButtonBar::create(items, barPos, t, true, perRow, rows);
 		addChild(bar, 10);
 		_createBars.push_back(bar);
+		if (custom) _customBar = bar;
 
 		auto off = Sprite::createWithSpriteFrameName("GJ_tabOff_001.png");
 		auto on = Sprite::createWithSpriteFrameName("GJ_tabOn_001.png");
-		const bool custom = std::string(tab.icon) == "custom";
 		auto mkIcon = [&]() -> Sprite* {
 			// "custom" (0x1f01c1): a bigFont "C" label's first letter sprite, re-made from its texture and texture rect
 			if (custom)
@@ -2553,14 +2908,19 @@ void EditorUI::updateCreateMenu(bool)
 	}
 	// the selected id's button: background (127, 127, 127), the object (127, 127, 127) ((100, 100, 127) for the preview
 	// test), its colour sprite (100, 100, 127)
-	for (auto& b : _createButtons)
-		if (b.objectID == _selectedObjectID)
-		{
-			if (auto* bs = dynamic_cast<ButtonSprite*>(b.item->getSprite())) bs->setBackgroundColor(Color32(127, 127, 127, 255));
-			if (b.objectID >= 0)
-				tintCreateObject(b, b.previewTint ? Color32(100, 100, 127, 255) : Color32(127, 127, 127, 255), Color32(100, 100, 127, 255));
-			break;
-		}
+	// (the custom objects' buttons, +0x580: their background only)
+	for (auto& b : _customButtons)
+		if (auto* bs = dynamic_cast<ButtonSprite*>(b.item->getSprite())) bs->setBackgroundColor(Color32(255, 255, 255, 255));
+	// the first button with the id, +0x578 then +0x580
+	for (auto* list : {&_createButtons, &_customButtons})
+		for (auto& b : *list)
+			if (b.objectID == _selectedObjectID)
+			{
+				if (auto* bs = dynamic_cast<ButtonSprite*>(b.item->getSprite())) bs->setBackgroundColor(Color32(127, 127, 127, 255));
+				if (b.objectID >= 0)
+					tintCreateObject(b, b.previewTint ? Color32(100, 100, 127, 255) : Color32(127, 127, 127, 255), Color32(100, 100, 127, 255));
+				return;
+			}
 }
 
 // EditorUI::createMoveMenu (0x1f1a70). gv 0191 ("Legacy Move Menu") on: the 20 move buttons and the transform buttons
@@ -3486,6 +3846,231 @@ void EditorUI::updateSwipeRect()
 // EditorUI::keyDown (2.2081 0x125320, the PC keys): 1 / 2 / 3 / 4 modes, Delete, Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) undo /
 // redo, Ctrl+D duplicate, Ctrl+C / Ctrl+V, WASD move (shift: small), Q / E rotate 90, Space held = pan, Escape = pause
 
+// --- custom objects (the custom tab) -----------------------------------------------------------------------------------
+// 0x1f5a90: more than 1000 selected objects -> "Max Limit"; 200 custom objects already -> "Max Custom Objects"; else the
+// selection (not a lone 749) copied (sorted in place) and kept as a new custom object, the build selection cleared, the tab
+// reloaded
+void EditorUI::onNewCustomItem()
+{
+	auto* gm = GameManager::getInstance();
+	if (_selectedObjects.size() > 1000)
+	{
+		if (auto* a = AlertLayer::create("Max Limit", fmt::format("A custom object cannot contain more than <cg>{}</c> objects.", 1000), "OK",
+										 340.f, nullptr))
+			a->show();
+		return;
+	}
+	if (gm->customObjectKeys().size() >= 200)
+	{
+		if (auto* a = AlertLayer::create("Max Custom Objects", fmt::format("You cannot create more than <cy>{}</c> custom objects.", 200),
+										 "OK", 340.f, nullptr))
+			a->show();
+		return;
+	}
+	if (!_selectedObject && _selectedObjects.empty()) return;
+	if (_selectedObject && _selectedObject->id() == 0x2ed) return;
+	std::vector<EdObj*> one{_selectedObject};
+	const std::string s = copyObjects(_selectedObjects.empty() ? one : _selectedObjects, false);
+	if (s.empty() || _selectedObjects.size() > 1000) return;
+	gm->addNewCustomObject(s);
+	_selectedObjectID = 0;
+	reloadCustomObjectItems();
+}
+
+// 0x1f5fa0: the selected custom object (a key below 0) removed, the build selection cleared, the tab reloaded
+void EditorUI::onDeleteCustomItem()
+{
+	if (_selectedObjectID >= 0) return;
+	GameManager::getInstance()->removeCustomObject(_selectedObjectID);
+	_selectedObjectID = 0;
+	reloadCustomObjectItems();
+}
+
+// 0x1f60f0 / 0x1f6180: the selected custom object one place up / down (GameManager::reorderKey); moved -> the tab
+// reloaded, the selection follows its new key
+void EditorUI::orderUpCustomItem()
+{
+	if (_selectedObjectID >= 0) return;
+	const int key = GameManager::getInstance()->reorderKey(_selectedObjectID, true);
+	if (key == _selectedObjectID) return;
+	reloadCustomObjectItems();
+	_selectedObjectID = key;
+	updateCreateMenu(false);
+}
+
+void EditorUI::orderDownCustomItem()
+{
+	if (_selectedObjectID >= 0) return;
+	const int key = GameManager::getInstance()->reorderKey(_selectedObjectID, false);
+	if (key == _selectedObjectID) return;
+	reloadCustomObjectItems();
+	_selectedObjectID = key;
+	updateCreateMenu(false);
+}
+
+// 0x1f6210: one button per custom object (keys ascending, newest first), then the up / down / add / delete buttons
+// (made once, +0x3c0)
+std::vector<Node*> EditorUI::createCustomItems()
+{
+	_customButtons.clear();
+	std::vector<Node*> items;
+	auto* gm = GameManager::getInstance();
+	for (int key : gm->customObjectKeys())
+	{
+		const std::string s = gm->stringForCustomObject(key);
+		if (!s.empty()) items.push_back(menuItemFromObjectString(s, key));
+	}
+	if (_customTabButtons.empty())
+	{
+		// getSpriteButton's button: ButtonSprite(32, 32, scale 1, GJ_button_0x, no scale9), item scale and +0x194 0.9, offset
+		// (0, 0) (0x90a768)
+		auto add = [this](const char* frame, int bg, void (EditorUI::*fn)()) {
+			_customTabButtons.emplace_back(getSpriteButton(frame, [this, fn](Node*) { (this->*fn)(); }, nullptr, 0.9f, bg, Vec2(0.f, 0.f), 0.f));
+		};
+		add("edit_upBtn_001.png", 5, &EditorUI::orderUpCustomItem);
+		add("edit_downBtn_001.png", 5, &EditorUI::orderDownCustomItem);
+		add("edit_addCBtn_001.png", 1, &EditorUI::onNewCustomItem);
+		add("edit_delCBtn_001.png", 6, &EditorUI::onDeleteCustomItem);
+	}
+	for (auto& b : _customTabButtons) items.push_back(b.get());
+	return items;
+}
+
+// 0x1f6770 (the bindings' reloadCustomItems): the custom tab's bar (+0x2a0) loaded again with gv 0049 / gv 0050, its page kept
+void EditorUI::reloadCustomObjectItems()
+{
+	if (!_customBar) return;
+	auto* gm = GameManager::getInstance();
+	const int columns = gm->getIntGameVariable("0049"), rows = gm->getIntGameVariable("0050");
+	for (auto& b : _customTabButtons) b->removeFromParentAndCleanup(false);   // (they move to the new pages)
+	const std::vector<Node*> items = createCustomItems();
+	_customBar->loadFromItems(items, columns, rows, true);
+}
+
+// 0x1f1160: spriteFromObjectString(str, true, false, 100) scaled to 40 on its longer side, on a GJ_button_04 ButtonSprite
+// (32 x 32, scale 1, scale9 background), 1 lower; the item (onCreateButton with the key, +0x228) scaled 0.9 into +0x580
+MenuItemSpriteExtra* EditorUI::menuItemFromObjectString(const std::string& str, int key)
+{
+	Sprite* spr = spriteFromObjectString(str, true, 100);
+	const Size cs = spr->getContentSize();
+	const float side = cs.width <= cs.height ? cs.height : cs.width;
+	if (side > 0.f) spr->setScale(40.f / side);   // (an empty sprite: GD divides by 0)
+	auto* bs = ButtonSprite::create(spr, 32, 0, 32.f, 1.f, false, GameToolbox::getTextureString("GJ_button_04.png"), false);
+	spr->setPosition(spr->getPosition() + Vec2(0.f, -1.f));
+	auto* item = MenuItemSpriteExtra::create(bs, [this, key](Node*) { onCreateButton(key); });
+	item->setScale(0.9f);   // (and +0x194 = 0.9)
+	CreateMenuItemInfo info{item, key, nullptr};
+	_customButtons.push_back(info);
+	return item;
+}
+
+// spriteFromObjectString (0x1f0860) as the custom tab calls it (no group colours, no object array): the string's objects
+// centred (ignoring the group parent when absoluteCenter), without smart-template (+0x4e8 == 5) or 2065 particle objects,
+// at most `limit`; each a child of a plain sprite at z = zOrder + 10000 * zLayer, the sprite as big as their rects, the
+// objects about its centre; hidden ones (+0x516) invisible.
+// OpenDash draws each object with GameObject::createEditorIcon (its create-button node, colours included) from the
+// object's data, and measures it with LevelEditorLayer::getObjectRect: GD's own level objects, their blend funcs and
+// split colour sprites (shouldBlendColor, addColorSpriteToSelf) and GameObject::getObjectRect are not ported here.
+Sprite* EditorUI::spriteFromObjectString(const std::string& str, bool absoluteCenter, int limit)
+{
+	auto* sprite = Sprite::create();
+	std::vector<std::unique_ptr<EditorObjectEntry>> objs;
+	LevelEditorLayer& L = *_editorLayer;
+	for (const std::string& piece : splitPieces(str, ';'))
+	{
+		auto gd = gdobj::objectFromString(piece);
+		if (!gd || gd->id() == 0x8e || (gd->id() == 0x531 && 2 < L.coinCount())) continue;   // (as createObjectsFromString)
+		GameObject* node = GameObject::createEditorIcon(gd->id());
+		if (!node) continue;   // (OpenDash cannot draw this id)
+		auto e = std::make_unique<EditorObjectEntry>();
+		e->gd = std::move(gd);
+		e->nodes.push_back(node);
+		objs.push_back(std::move(e));
+	}
+	auto place = [](EditorObjectEntry& e) {
+		GameObject* n = e.main();
+		const gdobj::GDObj& g = *e.gd;
+		n->setPosition(e.getPosition());
+		if (g.f<float>(0x38) == g.f<float>(0x3c)) n->setRotation(g.f<float>(0x38));
+		else
+		{
+			n->setRotationSkewX(g.f<float>(0x38));
+			n->setRotationSkewY(g.f<float>(0x3c));
+		}
+		// (updateCustomScaleX / Y (0x2956f0 / 0x295730) with 1: flip sign x m_scaleX / m_scaleY)
+		n->setScaleX((g.f<bool>(0x2c9) ? -1.f : 1.f) * g.f<float>(0x488));
+		n->setScaleY((g.f<bool>(0x2ca) ? -1.f : 1.f) * g.f<float>(0x48c));
+	};
+	for (auto& e : objs) place(*e);
+	// repositionObjectsToCenter((1000, 1000), absoluteCenter): centerOfObjects (0x2022c0), then moveObject (its clamp)
+	Vec2 center(0.f, 0.f);
+	if (objs.size() == 1)
+		center = objs[0]->getPosition();
+	else if (!objs.empty())
+	{
+		float maxX = -999999.f, maxY = -999999.f, minX = 999999.f, minY = 999999.f;
+		EditorObjectEntry* parent = nullptr;
+		bool ignore = absoluteCenter;
+		for (auto& e : objs)
+		{
+			const Rect r = L.getObjectRect(e.get());
+			if (maxX < r.getMaxX()) maxX = r.getMaxX();
+			if (r.getMinX() < minX || minX == 0.f) minX = r.getMinX();
+			if (maxY < r.getMaxY()) maxY = r.getMaxY();
+			if (r.getMinY() < minY || minY == 0.f) minY = r.getMinY();
+			if (e->gd->f<bool>(0x486))
+			{
+				if (parent) ignore = true;
+				else parent = e.get();
+			}
+		}
+		center = parent && !ignore ? Vec2((float)parent->gd->f<double>(0x3b8), (float)parent->gd->f<double>(0x3c0))
+								   : Vec2((maxX - minX) * 0.5f + minX, (maxY - minY) * 0.5f + minY);
+	}
+	const Vec2 d = Vec2(1000.f, 1000.f) - center;
+	const bool tall = L._gdSettings && L._gdSettings->f<bool>(0x1cd);
+	const float top = (float)(tall ? 1000 : 80) * 30.f + 90.f;
+	for (auto& e : objs)
+	{
+		Vec2 p = e->getPosition() + d;
+		p.y = -3000.f <= p.y ? p.y : -3000.f;
+		p.x = -3000.f <= p.x ? p.x : -3000.f;
+		if (!(p.x <= 240000.f)) p.x = 240000.f;
+		if (!(p.y <= top)) p.y = top;
+		gdobj::setPosition(*e->gd, p.x, p.y);
+	}
+	// deleteSmartBlocksFromObjects (0x1b7740), the 2065 particle objects, then the limit (from the end)
+	objs.erase(std::remove_if(objs.begin(), objs.end(), [](const std::unique_ptr<EditorObjectEntry>& e) { return e->gd->f<int>(0x4e8) == 5; }), objs.end());
+	objs.erase(std::remove_if(objs.begin(), objs.end(), [](const auto& e) { return e->id() == 0x811; }), objs.end());
+	if (limit > 0 && (int)objs.size() > limit) objs.resize(limit);
+	float minX = 0.f, maxX = 0.f, minY = 0.f, maxY = 0.f;
+	for (auto& e : objs)
+	{
+		const Vec2 p = e->getPosition() - Vec2(1000.f, 1000.f);
+		gdobj::setPosition(*e->gd, p.x, p.y);
+		place(*e);
+		gdobj::GDObj& g = *e->gd;
+		const int zOrder = g.f<int>(0x470) ? g.f<int>(0x470) : g.f<int>(0x420);
+		const int zLayer = g.f<int>(0x46c) ? g.f<int>(0x46c) : g.f<int>(0x464);
+		sprite->addChild(e->main(), zOrder + 10000 * zLayer);
+		const Rect r = L.getObjectRect(e.get());
+		if (minX == 0.f || minX > r.getMinX()) minX = r.getMinX();
+		if (maxX == 0.f || r.getMaxX() > maxX) maxX = r.getMaxX();
+		if (minY == 0.f || minY > r.getMinY()) minY = r.getMinY();
+		if (maxY == 0.f || r.getMaxY() > maxY) maxY = r.getMaxY();
+	}
+	sprite->setContentSize(Size(maxX - minX, maxY - minY));
+	// convertToNodeSpace of the parentless sprite: + its anchor point in points
+	const Vec2 half(sprite->getContentSize().width * 0.5f, sprite->getContentSize().height * 0.5f);
+	for (auto& e : objs)
+	{
+		GameObject* n = e->main();
+		n->setPosition(n->getPosition() + half);
+		n->setVisible(!e->gd->f<bool>(0x516));
+	}
+	return sprite;
+}
+
 // --- EditButtonBar -----------------------------------------------------------------------------------------------------
 EditButtonBar* EditButtonBar::create(const std::vector<Node*>& items, Vec2 position, int tab, bool hasCreateItems, int columns, int rows)
 {
@@ -3656,7 +4241,6 @@ void EditorUI::reloadBars()
 	updateButtons();
 }
 
-void EditorUI::onNewCustomItem() { showNotification("Custom objects: not ported yet"); }
 void EditorUI::openEventLink() {}
 // 0x1be710 (the cursor: CursorManager, the +0x3c40 action counter: not ported)
 void EditorUI::editGroup()

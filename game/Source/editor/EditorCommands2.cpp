@@ -502,14 +502,18 @@ int EditorUI::nextColorChannel()
 // copyObjects 0x1c5700, withColor: "#" + "id,channel|id,channel" of the custom channels used
 std::string EditorUI::copyObjectsWithColor(const std::vector<EdObj*>& objs)
 {
-	std::string out = copyObjects(objs);
+	std::vector<EdObj*> sorted = objs;
+	std::string out = copyObjects(sorted, false);
 	std::set<int> used;
-	for (EdObj* e : objs)
+	for (EdObj* e : sorted)
+	{
+		if (e->id() == 0x2ed) continue;
 		for (int part : {0, 1})
 		{
 			const int channel = spriteChannel(*e->gd, part);
 			if ((unsigned)(channel - 1) < 999) used.insert(channel);
 		}
+	}
 	if (used.empty()) return out;
 	std::string colors;
 	for (int channel : used)
@@ -524,8 +528,8 @@ std::string EditorUI::copyObjectsWithColor(const std::vector<EdObj*>& objs)
 std::vector<EdObj*> EditorUI::pasteObjectsWithColor(const std::string& str)
 {
 	const size_t hash = str.find('#');
-	if (hash == std::string::npos) return pasteObjects(str, true);
-	const std::vector<EdObj*> made = pasteObjects(str.substr(0, hash), true);
+	if (hash == std::string::npos) return pasteObjects(str, false);
+	const std::vector<EdObj*> made = pasteObjects(str.substr(0, hash), false);
 	auto& S = *_editorLayer->_gdSettings;
 	std::map<int, int> moved;
 	std::vector<gdobj::GDColorAction*> actions;

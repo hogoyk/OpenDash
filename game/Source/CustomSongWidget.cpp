@@ -239,6 +239,11 @@ void CustomSongWidget::positionInfoObjects()
 // JBSongWidget::updateSongInfo: the original, then (after init) the Jukebox labels again
 void CustomSongWidget::updateSongInfo()
 {
+	if (_gd)
+	{
+		updateSongInfoGD2091();
+		return;
+	}
 	updateSongInfoGD();
 	if (!m_firstRun)
 		setupJBSW();

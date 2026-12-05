@@ -119,8 +119,8 @@ EmotePickerPopup* EmotePickerPopup::createForInput(GDTextInput* owner, const ax:
 	return nullptr;
 }
 
-// GD FUN_140122440 (2.209 RVA 0x122440): width 224, height min(150, winH - 60) + 11; centred, or above / below the
-// anchor point depending on its screen half.
+// init 0x123970 (an EditorWindowPopup, init 0x17dde0, window id 2): width 224, height min(150, winH - 60) + 11; centred,
+// or above / below the anchor point depending on its screen half, kept 6 inside the screen.
 bool EmotePickerPopup::init(GDTextInput* owner, const ax::Vec2* anchor, int maxEmotes, int maxLength,
                             EmotePickerDelegate* delegate)
 {
@@ -133,8 +133,9 @@ bool EmotePickerPopup::init(GDTextInput* owner, const ax::Vec2* anchor, int maxE
 	_maxLength = maxLength;
 
 	const ax::Size win = ax::Director::getInstance()->getVisibleSize();
-	// TODO(decomp): GD FUN_140122440 uses DAT_140904780 (runtime float, 0 here) for a top-anchored mode; the
-	// normal branch is ported. TODO(decomp): bVar1 (GameManager map check) that skips the anchor placement.
+	// The soft-keyboard branch (0x909780, the height CCTextInputNode::keyboardWillShow stores: top-right placement) is not
+	// ported: OpenDash tracks no keyboard height. The saved window state (GameManager +0x478 "ws_" key 2 with v == 1, which
+	// skips the anchor placement) and dragging the window are not ported.
 	const float h = std::min(kMaxContentH, win.height - kScreenPad - kScreenSub) + kHeightAdd;
 
 	float cx = win.width * 0.5f;
@@ -146,8 +147,17 @@ bool EmotePickerPopup::init(GDTextInput* owner, const ax::Vec2* anchor, int maxE
 			cy = (anchor->y - kAnchorGap) - h * 0.5f;
 		else
 			cy = (anchor->y + kAnchorGap) + h * 0.5f;
+		// 0x17eaa0: kept 6 inside the screen (the middle when it cannot fit); no editor toolbar under this window
+		const ax::Vec2 org = ax::Director::getInstance()->getVisibleOrigin();
+		const float minX = (org.x + 6.f) + kWidth * 0.5f, maxX = ((org.x + win.width) - 6.f) - kWidth * 0.5f;
+		const float minY = (org.y + 6.f) + h * 0.5f, maxY = ((org.y + win.height) - 6.f) - h * 0.5f;
+		if (minX > maxX) cx = (maxX + minX) * 0.5f;
+		else if (minX > cx) cx = minX;
+		else if (cx > maxX) cx = maxX;
+		if (minY > maxY) cy = (maxY + minY) * 0.5f;
+		else if (minY > cy) cy = minY;
+		else if (cy > maxY) cy = maxY;
 	}
-	// TODO(decomp): FUN_17d550 / FUN_17cfd0 (screen clamp of the final position) are not ported.
 
 	// SetupTriggerPopup::init (0x6070e0) bgType 5: GJ_square05 sized (w, h), tinted (150,150,150), opacity 200
 	auto bg = ax::ui::Scale9Sprite::create(GameToolbox::getTextureString("GJ_square05.png"), ax::Rect(0, 0, 80, 80));
@@ -186,7 +196,7 @@ bool EmotePickerPopup::init(GDTextInput* owner, const ax::Vec2* anchor, int maxE
 
 	rebuildRecents();   // GD FUN_140122740: builds the recent and grid buttons
 	layoutGrid();       // GD FUN_140122b20
-	refreshButtonOpacity();   // GD FUN_140123110
+	refreshButtonOpacity();   // 0x124640
 	return true;
 }
 
@@ -315,8 +325,8 @@ void EmotePickerPopup::layoutGrid()
 	_scroll->jumpToTop();
 }
 
-// GD FUN_140123110 (2.209 RVA 0x123110): greys every button (opacity 90) when no emote fits. Only on a change of the
-// cached state (+0x4a8, starts false), so a full text at open time is not greyed - as in GD.
+// 0x124640: disables and greys every button (opacity 90) when no emote fits. Only on a change of the cached state
+// (+0x4a8, starts false), so a full text at open time is not greyed - as in GD.
 void EmotePickerPopup::refreshButtonOpacity()
 {
 	if (!_menu || !_owner)
@@ -325,9 +335,10 @@ void EmotePickerPopup::refreshButtonOpacity()
 	if (can == _canInsertCache)
 		return;
 	_canInsertCache = can;
-	// TODO(decomp): FUN_140123110 also calls vtable slot 0x3a8 on every item (not identified).
 	for (ax::Node* child : _menu->getChildren())
 	{
+		if (auto* item = dynamic_cast<ax::MenuItem*>(child))
+			item->setEnabled(can);   // vtable +0x3a8 = CCMenuItem::setEnabled
 		if (child->getChildrenCount() == 0)
 			continue;
 		child->getChildren().at(0)->setOpacity(can ? 255 : kDimOpacity);

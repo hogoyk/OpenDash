@@ -39,6 +39,13 @@ public:
 	void updateNewsBadge();
 	// MenuLayer::onQuit: the "Quit Game" alert
 	void onQuit();
+	// MenuLayer::onAchievements / onStats (0x4749d0 / 0x474de0): the drop-down at z 100
+	void onAchievements();
+	void onStats();
+	// MenuLayer::onNewgrounds (0x475020): the "Newgrounds" alert
+	void onNewgrounds();
+	// MenuLayer::showTOS (0x474190): the TOSPopup, while UGV "30" is unset
+	void showTOS();
 
 	MenuGameLayer* _mgl = nullptr;
 	MenuItemSpriteExtra* _profileBtn = nullptr;
@@ -46,4 +53,5 @@ public:
 	ax::Sprite* _viewProfileTxt = nullptr;
 	ax::Sprite* _chrSelHint = nullptr;   // +0x1e0: GJ_chrSel_001, hidden while the profile button shows (2.209)
 	ax::Sprite* _newsSprite = nullptr;   // +0x1e8: GJ_newsBtn_001 (the badge's parent)
+	bool _showingTOS = false;            // m_showingTOS: Play / Garage / Creator do nothing until showTOS runs
 };

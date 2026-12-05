@@ -113,6 +113,16 @@ GJGameLevel* LevelTools::getLevel(int levelID, bool dontGetLevelString)
 	if (e->id == 22) level->_timestamp = 21940;   // LevelTools::getLevel (IDA :121074)
 	level->_coins = e->id != 3001 ? 3 : 0;
 	level->_levelCreator = "RobTop";
+	// getLevel 0x45ffe0, tower levels: library songs, length 5 = platformer
+	switch (e->id)
+	{
+	case 5001: level->_songID = 10003039; break;
+	case 5002: level->_songID = 10003129; break;
+	case 5003: level->_songID = 10002875; break;
+	case 5004: level->_songID = 10006086; break;
+	default: break;
+	}
+	if (e->id >= 5001 && e->id <= 5004) level->_length = 5;
 	return level;
 }
 

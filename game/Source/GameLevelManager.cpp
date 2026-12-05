@@ -36,6 +36,7 @@
 #include "MusicDownloadManager.h"
 #include "GameManager.h"
 #include "GameStatsManager.h"
+#include "GetGJRewards.h"
 #include "GameToolbox/conv.h"
 #include "GameToolbox/network.h"
 
@@ -758,6 +759,43 @@ bool GameLevelManager::getGJDailyLevelState(int type)
 	return true;
 }
 
+// getGJSecretReward (0x25be60): the Wraith's code is the rewardKey; the server checks it.
+bool GameLevelManager::getGJSecretReward(const std::string& rewardKey)
+{
+	if (_secretRewardActive)
+		return false;
+	_secretRewardActive = true;
+	const std::string post = GameToolbox::getBasePostString() +
+		fmt::format("&rewardKey={}&secret={}&chk={}", rewardKey, GameToolbox::kGJSecret, randomCheck());
+	GameToolbox::executeHttpRequest("https://www.boomlings.com/database/getGJSecretReward.php", post, ax::network::HttpRequest::Type::POST,
+		[](ax::network::HttpClient*, ax::network::HttpResponse* response) {
+			// 0x25c1f0
+			auto self = GameLevelManager::getInstance();
+			self->_secretRewardActive = false;
+			const std::string str = GameToolbox::getResponse(response).value_or("-1");
+			// 0x25c620: "data|hash", decoded like the event chest
+			GJRewardItem* item = nullptr;
+			if (str != "-1")
+			{
+				std::vector<std::string> f;
+				size_t a = 0;
+				for (size_t b; (b = str.find('|', a)) != std::string::npos; a = b + 1) f.push_back(str.substr(a, b - a));
+				f.push_back(str.substr(a));
+				if (f.size() >= 2)
+					item = GameStatsManager::decodeEventChest(f[0], f[1]);
+			}
+			if (!item)
+			{
+				if (self->_onlineRewardDelegate) self->_onlineRewardDelegate->onlineRewardStatusFailed();
+				return;
+			}
+			const std::string key = fmt::format("o_secret_{}", (unsigned)item->_chestID);
+			GameStatsManager::setSpecialChestForKey(key, item);
+			if (self->_onlineRewardDelegate) self->_onlineRewardDelegate->onlineRewardStatusFinished(key);
+		});
+	return true;
+}
+
 // getGJContentStatus (2.2091 0x2313d0, reply 0x2316e0)
 void GameLevelManager::getContentStatus()
 {
@@ -926,7 +964,7 @@ void GameLevelManager::getLevelComments(int id, int page, int total, int mode, i
 	const char* url = type == 1 ? "https://www.boomlings.com/database/getGJCommentHistory.php"
 								: "https://www.boomlings.com/database/getGJComments21.php";
 	GameToolbox::executeHttpRequest(url, post, ax::network::HttpRequest::Type::POST,
-		[key, id](ax::network::HttpClient*, ax::network::HttpResponse* response) {
+		[key, id, type](ax::network::HttpClient*, ax::network::HttpResponse* response) {
 			auto self = GameLevelManager::getInstance();
 			self->_activeComments.erase(key);
 			std::string body = "-1";
@@ -937,16 +975,17 @@ void GameLevelManager::getLevelComments(int id, int page, int total, int mode, i
 				if (self->_commentDelegate) self->_commentDelegate->loadCommentsFailed(key);
 				return;
 			}
-			CommentResult result = self->parseCommentResponse(body, id);
+			CommentResult result = self->parseCommentResponse(body, id, false, type);
 			result.time = nowSeconds();
 			self->_storedComments[key] = result;
 			if (self->_commentDelegate) self->_commentDelegate->loadCommentsFinished(self->_storedComments[key], key);
 		});
 }
 
-// onGetLevelCommentsCompleted (2.209 0x23a5b0) / onGetAccountCommentsCompleted (0x23ae20) parse: "<comment>|..#total:offset:count".
-// id = the level of a level comment (GD levelIDFromCommentKey); account posts pass 0 and keep levelID 0.
-GameLevelManager::CommentResult GameLevelManager::parseCommentResponse(const std::string& body, int id)
+// onGetLevelCommentsCompleted (0x23c890) / onGetAccountCommentsCompleted (0x23d100) parse: "<comment>|..#total:offset:count".
+// id = the level of a level comment (GD levelIDFromCommentKey) or the profile's accountID for account posts; commentType =
+// the key's type (account posts 1).
+GameLevelManager::CommentResult GameLevelManager::parseCommentResponse(const std::string& body, int id, bool accountPosts, int commentType)
 {
 	auto parts = splitStr(body, "#");
 	CommentResult result;
@@ -975,7 +1014,10 @@ GameLevelManager::CommentResult GameLevelManager::parseCommentResponse(const std
 			c.age = get("9");
 			c.percent = GameToolbox::stoi(get("10"));
 			c.modBadge = GameToolbox::stoi(get("11"));
-			c.hasLevelID = GameToolbox::stoi(get("46")) != 0;   // GD GJComment::create (IDA 2.206 key 46 -> +315)
+			c.isFriend = GameToolbox::stoi(get("13")) != 0;
+			c.uploadTime = GameToolbox::stoi(get("15"));
+			c.hasLevelID = c.levelID != 0;   // GJComment::create (0x270a60): +0x1c8 from key 1
+			c.commentType = GameToolbox::stoi(get("14")) == 6 ? 3 : commentType;
 			if (c.modBadge > 0)
 			{
 				auto rgb = splitStr(get("12"), ",");
@@ -999,7 +1041,9 @@ GameLevelManager::CommentResult GameLevelManager::parseCommentResponse(const std
 					storeUserName(c.userID, score->_accountID, score->_userName);
 				}
 			}
-			if (c.levelID == 0) c.levelID = id;
+			// createAndGetCommentsFull (0x23d680): an account post takes the profile's accountID, a comment without level the id
+			if (accountPosts) c.accountID = id;
+			else if (c.levelID == 0) c.levelID = id;
 			result.comments.push_back(std::move(c));
 		}
 	}
@@ -1068,7 +1112,7 @@ void GameLevelManager::getAccountComments(int accountID, int page, int total)
 	post += fmt::format("&accountID={}&page={}&total={}&secret={}", accountID, page, total, GameToolbox::kGJSecret);
 	GameToolbox::executeHttpRequest("https://www.boomlings.com/database/getGJAccountComments20.php", post,
 		ax::network::HttpRequest::Type::POST,
-		[key](ax::network::HttpClient*, ax::network::HttpResponse* response) {
+		[key, accountID](ax::network::HttpClient*, ax::network::HttpResponse* response) {
 			auto self = GameLevelManager::getInstance();
 			self->_activeComments.erase(key);
 			std::string body = "-1";
@@ -1079,7 +1123,7 @@ void GameLevelManager::getAccountComments(int accountID, int page, int total)
 				if (self->_commentDelegate) self->_commentDelegate->loadCommentsFailed(key);
 				return;
 			}
-			CommentResult result = self->parseCommentResponse(body, 0);
+			CommentResult result = self->parseCommentResponse(body, accountID, true, 1);
 			result.time = nowSeconds();
 			self->_storedComments[key] = result;
 			if (self->_commentDelegate) self->_commentDelegate->loadCommentsFinished(self->_storedComments[key], key);
@@ -1156,20 +1200,19 @@ bool GameLevelManager::postComment(bool accountPost, int levelID, int percent, c
 			auto self = GameLevelManager::getInstance();
 			self->_activeUploads.erase(key);
 			const std::string body = rawCommentBody(response);
-			// onUploadCommentCompleted (2.206 :266368): "-1" failed, "-10" banned, "temp_<s>_<reason>" temp ban
-			if (body == "-1")
+			// onUploadCommentCompleted (0x23ed90): a negative code fails; "-10" (permanent ban) keeps the key's timer
+			const int code = GameToolbox::stoi(body);
+			if (code < 0)
 			{
-				if (self->_commentUploadDelegate) self->_commentUploadDelegate->commentUploadFailed(id, GameLevelManager::CommentError::Failed);
-				self->resetCommentKey(key);
-				return;
-			}
-			if (body == "-10")
-			{
-				if (self->_commentUploadDelegate) self->_commentUploadDelegate->commentUploadFailed(id, GameLevelManager::CommentError::Banned);
-				// TODO(decomp): the ban ID is sharedState +408 - +412 (not ported yet, shown as 0)
-				const std::string msg = "You have been <cg>banned</c> from making comments. \n"
-					"Please contact <cy>support</c> with ID <cy>0</c> if you have any questions.";
-				AlertLayer::create("Banned", msg, "OK", 380.f, nullptr)->show();
+				// the delegate gets GD's raw code; CommentError carries -1 and -10 only
+				if (self->_commentUploadDelegate && (code == -1 || code == -10))
+					self->_commentUploadDelegate->commentUploadFailed(id, code == -10 ? GameLevelManager::CommentError::Banned
+																						: GameLevelManager::CommentError::Failed);
+				if (code == -10)
+				{
+					AlertLayer::create("Banned", "You have been <cg>permanently banned</c> from making comments.", "OK", 250.f, nullptr)->show();
+					return;
+				}
 				self->resetCommentKey(key);
 				return;
 			}
@@ -1184,14 +1227,21 @@ bool GameLevelManager::postComment(bool accountPost, int levelID, int percent, c
 				self->resetCommentKey(key);
 				return;
 			}
-			// success: invalidate what the comment changed (IDA 2.206 :266470-:266520)
+			// success (0x23ed90): the account's first page, a list's type 2 pages, or a level's types 0, 3, 4, 5 (modes 0 and 1)
 			if (accountPost)
 				self->resetCommentKey(GameLevelManager::getAccountCommentKey(id, 0));
+			else if (id < 0)
+			{
+				self->resetCommentKey(GameLevelManager::getCommentKey(id, 0, 0, 2));
+				self->resetCommentKey(GameLevelManager::getCommentKey(id, 0, 1, 2));
+			}
 			else
 			{
-				const int type = id >= 0 ? 0 : 2;
-				self->resetCommentKey(GameLevelManager::getCommentKey(id, 0, 0, type));
-				self->resetCommentKey(GameLevelManager::getCommentKey(id, 0, 1, type));
+				for (int type : {0, 3, 4, 5})
+				{
+					self->resetCommentKey(GameLevelManager::getCommentKey(id, 0, 0, type));
+					self->resetCommentKey(GameLevelManager::getCommentKey(id, 0, 1, type));
+				}
 			}
 			if (self->_commentUploadDelegate) self->_commentUploadDelegate->commentUploadFinished(id);
 		});
@@ -1208,7 +1258,7 @@ bool GameLevelManager::uploadAccountComment(const std::string& text)
 	return postComment(true, 0, 0, text);
 }
 
-// deleteComment (2.209 0x23dfb0; IDA 2.206 :282169). Key "delcomment_<levelID>_<commentID>_<cType>" in flight.
+// deleteComment (0x240290). Key "delcomment_<levelID>_<commentID>_<cType>" in flight.
 void GameLevelManager::deleteComment(int commentID, int cType, int levelID)
 {
 	const std::string key = fmt::format("delcomment_{}_{}_{}", levelID, commentID, cType);
@@ -1224,26 +1274,26 @@ void GameLevelManager::deleteComment(int commentID, int cType, int levelID)
 	const char* url = cType ? "https://www.boomlings.com/database/deleteGJAccComment20.php"
 							: "https://www.boomlings.com/database/deleteGJComment20.php";
 	GameToolbox::executeHttpRequest(url, post, ax::network::HttpRequest::Type::POST,
-		[key, levelID](ax::network::HttpClient*, ax::network::HttpResponse* response) {
+		[key, levelID, commentID, cType](ax::network::HttpClient*, ax::network::HttpResponse* response) {
 			auto self = GameLevelManager::getInstance();
 			self->_activeUploads.erase(key);
-			// onDeleteCommentCompleted (IDA 2.206 :266599): only "-1" reports; the page is TODO(decomp), 0 here
+			// onDeleteCommentCompleted (0x2407f0): only "-1" reports, with (cType 1 ? own accountID : levelID, commentID)
 			if (rawCommentBody(response) == "-1" && self->_commentUploadDelegate)
-				self->_commentUploadDelegate->commentDeleteFailed(levelID, 0);
+				self->_commentUploadDelegate->commentDeleteFailed(cType == 1 ? GameToolbox::accountID() : levelID, commentID);
 		});
 }
 
-// deleteComments (2.209 0x23e850; deleteGJComments.php): "&secret=..&cType=%i&items=<item>..", item = "%i,%i" {commentID, levelID}.
-// TODO(decomp): the item separator (DAT_14074df98) is not resolved; '|' is used.
+// deleteComments (0x240b30; deleteGJComments.php): "&secret=..&cType=%i&items=<item>;<item>..", item = "%i,%i" {commentID, levelID};
+// only cTypes 0, 1, 6 and 7 are sent.
 void GameLevelManager::deleteComments(int cType, const std::vector<CommentDeleteItem>& items, std::function<void(bool ok)> done)
 {
-	if (items.empty() || isUploadInFlight("bulkDeleteComments"))
+	if (items.empty() || !(cType <= 1 || cType == 6 || cType == 7) || isUploadInFlight("bulkDeleteComments"))
 		return;
 	_activeUploads.insert("bulkDeleteComments");
 	std::string list;
 	for (const auto& it : items)
 	{
-		if (!list.empty()) list += "|";
+		if (!list.empty()) list += ";";
 		list += fmt::format("{},{}", it.commentID, it.levelID);
 	}
 	std::string post = GameToolbox::getBasePostString();
@@ -1766,6 +1816,8 @@ GJGameLevel* GameLevelManager::getMainLevel(int levelID, bool dontGetLevelString
 		l->_demon = fresh->_demon;
 		l->_difficulty = fresh->_difficulty;
 		l->_timestamp = fresh->_timestamp;
+		l->_songID = fresh->_songID;
+		l->_length = fresh->_length;
 		l->_levelID = levelID;
 		l->_levelType = fresh->_levelType;
 		delete fresh;
