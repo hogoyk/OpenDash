@@ -339,7 +339,7 @@ void NewsPopup::showPage(int page)
 			btn->setTag(i);
 			btn->setContentSize({w, h});
 			btn->setSizeMult(1.2f);
-			btn->setScaleMultiplier(1.f);   // (m_animationEnabled = false)
+			btn->_animationEnabled = false;   // +0x198
 			btn->setPosition({w * 0.5f + kMargin, y - h * 0.5f});
 			_pageMenu->addChild(btn);
 			y -= h + 8.f;
@@ -409,7 +409,7 @@ void NewsPopup::showPage(int page)
 				btn->setTag(i);
 				btn->setContentSize({imageW, h});
 				btn->setSizeMult(1.f);
-				btn->setScaleMultiplier(1.f);   // (m_animationEnabled = false)
+				btn->_animationEnabled = false;   // +0x198
 				holder->setPosition(local);
 				btn->setPosition(center);
 				_pageMenu->addChild(btn);

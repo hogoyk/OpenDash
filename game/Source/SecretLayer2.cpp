@@ -19,6 +19,7 @@
 #include "PlayLayer.h"
 #include "SecretLayer.h"
 #include "SecretLayer3.h"
+#include "SmokeRegistry.h"
 #include "GameToolbox/audio.h"
 #include "GameToolbox/getTextureString.h"
 #include "GameToolbox/keyboard.h"
@@ -107,14 +108,15 @@ namespace
 			layer->addChild(label);
 			label->setPosition(Vec2(win.width * 0.5f, win.height * 0.5f + 94.f));
 			label->setVisible(false);
-			label->setOpacity(0);
+			if (i == 5)
+				label->setColor(Color32(150, 255, 255));
+			label->setOpacity(0);   // after the colour: setColor(Color32) also sets the alpha
 			label->setScale(3.f);
 			auto seq = Sequence::create(DelayTime::create((float)i * 0.55f), Show::create(),
 										Spawn::createWithTwoActions(FadeIn::create(0.1f), ScaleTo::create(0.2f, 1.f)),
 										DelayTime::create(0.2f), FadeOut::create(i == 5 ? 0.5f : 0.25f), RemoveSelf::create(), nullptr);
 			if (i == 5)
 			{
-				label->setColor(Color32(150, 255, 255));
 				label->runAction(Sequence::create(seq, CallFunc::create([layer] { layer->removeFromParent(); }), nullptr));
 				break;
 			}
@@ -206,16 +208,18 @@ bool SecretLayer2::init()
 	updateMessageLabel(getMessage());
 
 	auto inputBG = ui::Scale9Sprite::create(GameToolbox::getTextureString("square02b_small.png"), Rect(0.f, 0.f, 40.f, 40.f));
-	inputBG->setOpacity(100);
 	inputBG->setContentSize(Size(200.f, 40.f));
 	addChild(inputBG, -2);
 	inputBG->setPosition(inputPos);
 	inputBG->setColor(Color32(0, 0, 0));
+	inputBG->setOpacity(100);   // after the colour: setColor(Color32) also sets the alpha
 
 	_searchInput = GDTextInput::create(180.f, 50.f, "...", "bigFont.fnt");
 	addChild(_searchInput, 20);
 	_searchInput->onOpened = [this](GDTextInput*) { textInputOpened(); };
 	_searchInput->onClosed = [this](GDTextInput*) { textInputClosed(); };
+	// textChanged shares textInputClosed's body (vtable 0x7df480 slots 0 and 2 = 0x57cbb0)
+	_searchInput->onTextChanged = [this](GDTextInput*) { textInputClosed(); };
 	_searchInput->setPosition(inputPos);
 	_searchInput->setMaxLabelScale(0.7f);
 	_searchInput->setMaxLabelWidth(180.f);
@@ -420,6 +424,7 @@ void SecretLayer2::onSubmit()
 	for (size_t at = code.find(' '); at != std::string::npos; at = code.find(' ', at))
 		code.erase(at, 1);
 	_searchInput->setString("");
+	textInputClosed();   // CCTextInputNode::setString calls the delegate's textChanged
 
 	const Color32 cyan(0, 255, 255);
 
@@ -912,4 +917,26 @@ void SecretLayer2::keyBackClicked()
 void SecretLayer2::onExit()
 {
 	Layer::onExit();
+}
+
+// OPENDASH_SMOKE=ui:vault[:<code>]: the vault; a code is typed and the Keymaster pressed after a second
+OD_SMOKE_UI(vault)
+{
+	Scene* scene = SecretLayer2::scene();
+	Director::getInstance()->replaceScene(scene);
+	if (arg.empty())
+		return;
+	scene->runAction(Sequence::create(DelayTime::create(1.f), CallFunc::create([scene, arg] {
+		for (Node* layer : scene->getChildren())
+			if (auto vault = dynamic_cast<SecretLayer2*>(layer))
+			{
+				for (Node* child : vault->getChildren())
+					if (auto input = dynamic_cast<GDTextInput*>(child))
+						input->setString(arg);
+				for (Node* child : vault->getChildren())
+					if (auto menu = dynamic_cast<GDMenu*>(child); menu && menu->getChildrenCount() > 1)
+						if (auto submit = dynamic_cast<MenuItemSpriteExtra*>(menu->getChildren().at(1)))
+							submit->activate();
+			}
+	}), nullptr));
 }

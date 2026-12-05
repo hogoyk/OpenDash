@@ -1485,7 +1485,7 @@ bool DeathTrackerOptionsPopup::init(GJGameLevel* level, DeathTrackerPopup* track
 	label->setScale(0.5f);
 	label->setPosition(x + 18.f, y);
 	_mainLayer->addChild(label, 1);
-	auto* clearSpr = ButtonSprite::create("Clear Data", 100, 0, 0.6f, true, "bigFont.fnt", "GJ_button_06.png", 30.f);
+	auto* clearSpr = ButtonSprite::create("Clear Data", 100, 0, 0.6f, true, GameToolbox::getTextureString("bigFont.fnt"), GameToolbox::getTextureString("GJ_button_06.png"), 30.f);
 	auto* clear = MenuItemSpriteExtra::create(clearSpr, [this](Node*) { onClearData(); });
 	clear->setSizeMult(1.1f);
 	menu->addChild(clear);
@@ -1499,15 +1499,43 @@ void DeathTrackerOptionsPopup::onClearData()
 	if (!_level) return;
 	auto* alert = AlertLayer::create("Clear Data",
 									 "Clear your death stats for this level? <cb>Death markers</c> are not affected. This cannot be undone.",
-									 "Cancel", "Clear", 320.f, nullptr, [this](Node*) {
-										 GameLevelManager::getInstance()->clearDeathDataInstances(_level, false);
-										 if (auto* scene = Director::getInstance()->getRunningScene())
-											 scene->addChild(TextAlertPopup::create("Death data cleared", 0.5f, 0.6f, 150), 1000);
-										 if (_tracker) _tracker->onClose();
-										 close();
-									 });
+									 "Cancel", "Clear", 320.f, nullptr, nullptr);
 	if (!alert) return;
+	// (a button callback replaces the alert's own close: FLAlertLayer removes itself after FLAlert_Clicked)
+	alert->setBtn2Callback([this, alert](Node*) {
+		GameLevelManager::getInstance()->clearDeathDataInstances(_level, false);
+		if (auto* scene = Director::getInstance()->getRunningScene())
+			scene->addChild(TextAlertPopup::create("Death data cleared", 0.5f, 0.6f, 150), 1000);
+		if (_tracker) _tracker->onClose();
+		close();
+		alert->close();
+	});
 	if (alert->button2())
 		if (auto* bs = dynamic_cast<ButtonSprite*>(alert->button2()->getNormalImage())) bs->updateBGImage(GameToolbox::getTextureString("GJ_button_06.png"));
 	alert->show();
+}
+
+#include "SmokeRegistry.h"
+#include "DeathMarkerSettingsPopup.h"
+#include "GameToolbox/rand.h"
+
+// ui:dtrack[:opts|:markers|:<view 0-3>]: the tracker on a level with three sessions of made-up deaths
+OD_SMOKE_UI(dtrack)
+{
+	auto* level = GJGameLevel::createWithMinimumData("Smoke Level", "RobTop", 999001);
+	level->_levelType = 3;
+	const int now = (int)std::time(nullptr);
+	for (int s = 0; s < 3; s++)
+	{
+		DeathTracker::rollSession(level, now - (3 - s) * 7200, 1800);
+		for (int i = 0; i < 40 + s * 15; i++)
+			DeathTracker::recordDeath(level, 0, (GameToolbox::crand() % (30 + s * 25)), false);
+		for (int i = 0; i < 6; i++)
+			DeathTracker::recordDeath(level, 40, 40 + GameToolbox::crand() % 30, true);
+		DeathTracker::addPlaytime(level, 600 + s * 120);
+	}
+	if (arg == "markers") { DeathMarkerSettingsPopup::create(level)->show(); return; }
+	auto* p = DeathTrackerPopup::create(level);
+	p->show();
+	if (arg == "opts") DeathTrackerOptionsPopup::create(level, p)->show();
 }

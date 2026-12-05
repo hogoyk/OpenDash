@@ -59,7 +59,7 @@ bool TextAlertPopup::init(const std::string& text, float delay, float scale, int
 
 void TextAlertPopup::setLabelColor(const ax::Color32& c)
 {
-	if (_label) _label->setColor(c);
+	if (_label) _label->setColor(ax::Color32(c.r, c.g, c.b, _label->getOpacity()));   // ccColor3B: opacity kept
 }
 
 void TextAlertPopup::setAlertPosition(const ax::Vec2& frac, const ax::Vec2& off)

@@ -223,7 +223,7 @@ void PlatformerControlsPopup::refreshClassUI()
 	{
 		if (!sprs[i]) continue;
 		const bool present = (_presentClasses & kClassBits[i]) != 0;
-		sprs[i]->updateBGImage((!custom || present) ? "GJ_button_01.png" : "GJ_button_04.png");
+		sprs[i]->updateBGImage(GameToolbox::getTextureString((!custom || present) ? "GJ_button_01.png" : "GJ_button_04.png"));
 	}
 }
 

@@ -62,12 +62,12 @@ bool RewardUnlockLayer::init(int type, RewardsPage* page)
 		col = Color32(50, 37, 56);
 	auto bg = ui::Scale9Sprite::create(GameToolbox::getTextureString(type > 5 ? "GJ_square06.png" : "GJ_square02.png"),
 									   Rect(0.f, 0.f, 80.f, 80.f));
-	bg->setOpacity(0);
+	bg->setColor(col);
+	bg->setOpacity(0);   // after the colour: setColor(Color32) also sets the alpha
 	bg->setContentSize({340.f, 220.f});
 	_mainLayer->addChild(bg, -1);
 	bg->setPosition(win.width * 0.5f, win.height * 0.5f);
 	bg->runAction(FadeIn::create(0.2f));
-	bg->setColor(col);
 	_backgroundObjects.pushBack(bg);
 	if (type > 5)
 	{

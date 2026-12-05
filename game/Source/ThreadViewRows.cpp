@@ -279,7 +279,7 @@ void ThreadViewPopup::rebuildRows()
 			auto mk = [&](const char* caption, int width, float x, std::function<void()> cb) {
 				auto spr = ButtonSprite::create(caption, width, 0, 0.4f, false, bigFont, GameToolbox::getTextureString("GJ_button_04.png"), 25.f);
 				auto item = MenuItemSpriteExtra::create(spr, [cb](Node*) { cb(); });
-				item->setScaleMultiplier(1.1f);
+				item->setSizeMult(1.1f);
 				menu->addChild(item);
 				item->setPosition(Vec2{x, top - 12.f});
 			};

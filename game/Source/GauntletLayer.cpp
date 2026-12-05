@@ -324,7 +324,8 @@ void GauntletLayer::setupGauntlet(const std::vector<GJGameLevel*>& levels)
 		auto button = GauntletLevelButton::create(_gauntletID);
 		button->toggleLockedSprite(locked);
 		auto item = MenuItemSpriteExtra::create(button, [this](Node* n) { onLevel(_levels[n->getTag()]); });
-		item->setSizeMult(1.2f);
+		item->setScaleMultiplier(1.2f);   // +0x190
+		item->setSizeMult(1.2f);   // +0x174
 		item->setTag(i);
 		menu->addChild(item);
 		item->setPosition(OnlineUI::toMenu(menu, buttonPos));

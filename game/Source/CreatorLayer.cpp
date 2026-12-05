@@ -26,6 +26,7 @@
 #include "GameToolbox/keyboard.h"
 #include "GameToolbox/conv.h"
 #include "GameToolbox/getTextureString.h"
+#include "SmokeRegistry.h"
 #include "axmol/2d/Menu.h"
 #include "axmol/2d/Label.h"
 #include "axmol/2d/Transition.h"
@@ -204,8 +205,7 @@ bool CreatorLayer::init()
 	const int diamonds = GameStatsManager::getStat("13");
 	auto lockSpr = Sprite::createWithSpriteFrameName(diamonds > 49 ? "GJ_lock_open_001.png" : "GJ_lockGray_001.png");
 	auto vault = MenuItemSpriteExtra::create(lockSpr, [this](Node*) { onSecretVault(); });
-	vault->setSizeMult(2.0f);
-	vault->setScaleMultiplier(2.0f);   // 0x40000000 written to the item's +372 (m_scaleMultiplier) in init
+	vault->setSizeMult(2.0f);   // +0x174 (m_fSizeMult); the press scale stays init's 1.26
 	menu->addChild(vault);
 	vault->setPosition(menu->convertToNodeSpace({ winSize.width - 22.0f, winSize.height - 18.0f }));
 	if (diamonds < 50)
@@ -227,16 +227,16 @@ bool CreatorLayer::init()
 		GameStatsManager::getUGV("5") ? "secretDoorBtn_open_001.png" : "secretDoorBtn_closed_001.png");
 	_secretDoorSprite = doorSpr;
 	auto door = MenuItemSpriteExtra::create(doorSpr, [this](Node*) { onTreasureRoom(); });
-	door->setSizeMult(1.2f);
-	door->setScaleMultiplier(1.2f);
+	door->setSizeMult(1.2f);   // +0x174
+	door->_animationEnabled = false;   // +0x198 = 0, +0x199 = 1: the door dims when pressed instead of growing
+	door->_colorEnabled = true;
 	menu->addChild(door);
 	door->setPosition(menu->convertToNodeSpace({ winSize.width - 22.0f, 24.0f }));
 
 	// Back arrow (top left): own menu at (left+24, top-23), z 1
 	auto backMenu = GDMenu::create();
 	auto backBtn = MenuItemSpriteExtra::create(Sprite::createWithSpriteFrameName("GJ_arrow_03_001.png"), [this](Node*) { onBack(); });
-	backBtn->setSizeMult(1.6f);
-	backBtn->setScaleMultiplier(1.6f);
+	backBtn->setSizeMult(1.6f);   // +0x174
 	backMenu->addChild(backBtn);
 	backMenu->setPosition(Vec2(left + 24.0f, top - 23.0f));
 	addChild(backMenu, 1);
@@ -479,4 +479,11 @@ void CreatorLayer::dialogClosed(DialogLayer* dialog)
 	}
 	else if (tag == 1)
 		onAdventureMap();
+}
+
+// OPENDASH_SMOKE=ui:creator_dia:<n>: the creator menu with n diamonds (stat 13)
+OD_SMOKE_UI(creator_dia)
+{
+	GameManager::getInstance()->set<int>("gsm_stat_13", std::atoi(arg.c_str()));
+	Director::getInstance()->replaceScene(CreatorLayer::scene());
 }

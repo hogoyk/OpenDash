@@ -168,11 +168,11 @@ bool SecretLayer5::init()
 	GameToolbox::limitLabelWidth(_messageLabel, 320.f, 0.6f, 0.f);
 
 	_inputBackground = ui::Scale9Sprite::create(GameToolbox::getTextureString("square02b_small.png"), Rect(0.f, 0.f, 40.f, 40.f));
-	_inputBackground->setOpacity(100);
 	_inputBackground->setContentSize(Size(200.f, 40.f));
 	addChild(_inputBackground, -2);
 	_inputBackground->setPosition(inputPos);
 	_inputBackground->setColor(Color32(0, 0, 0));
+	_inputBackground->setOpacity(100);   // after the colour: setColor(Color32) also sets the alpha
 
 	_textInput = GDTextInput::create(180.f, 50.f, "...", "bigFont.fnt");
 	addChild(_textInput, 20);
@@ -302,7 +302,7 @@ void SecretLayer5::animateHead()
 	_eyesSprite->runAction(Sequence::create(EaseInOut::create(FadeTo::create(1.35f, 175), 2.f), DelayTime::create(0.45f),
 											EaseInOut::create(FadeTo::create(1.62f, 0), 2.f), nullptr));
 
-	_wraithGraySprite->setColor(Color32(200, 100, 255));
+	_wraithGraySprite->setColor(Color32(200, 100, 255, _wraithGraySprite->getOpacity()));   // keeps the opacity (ccColor3B setColor)
 	_wraithGraySprite->runAction(
 		Sequence::create(DelayTime::create(0.72f), EaseInOut::create(FadeTo::create(2.7f, 255), 1.6f), nullptr));
 
@@ -357,7 +357,7 @@ void SecretLayer5::handleSecretResponse()
 // 0x58af10
 void SecretLayer5::showFailAnimation()
 {
-	_wraithGraySprite->setColor(Color32(255, 100, 200));
+	_wraithGraySprite->setColor(Color32(255, 100, 200, _wraithGraySprite->getOpacity()));
 	_wraithGraySprite->stopAllActions();
 	_wraithGraySprite->runAction(
 		Sequence::create(DelayTime::create(0.8f), EaseInOut::create(FadeTo::create(1.8f, 0), 2.f), nullptr));
@@ -397,7 +397,7 @@ void SecretLayer5::showSuccessAnimation()
 	_uiLocked = true;
 	const Size win = Director::getInstance()->getVisibleSize();
 
-	_wraithGraySprite->setColor(Color32(175, 255, 175));
+	_wraithGraySprite->setColor(Color32(175, 255, 175, _wraithGraySprite->getOpacity()));
 	_wraithGraySprite->stopAllActions();
 	_wraithGraySprite->runAction(
 		Sequence::create(DelayTime::create(0.8f), EaseInOut::create(FadeTo::create(1.8f, 0), 2.f), nullptr));

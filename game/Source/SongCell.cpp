@@ -69,7 +69,7 @@ void SongCell::loadFromObject(SongObject* song)
 	auto viewSprite = ButtonSprite::create("View", 50, 0, 0.6f, false, GameToolbox::getTextureString("bigFont.fnt"),
 	                                       GameToolbox::getTextureString("GJ_button_01.png"), 30.f);
 	auto viewButton = MenuItemSpriteExtra::create(viewSprite, [this](Node*) { onClick(); });
-	viewButton->setScaleMultiplier(1.5f);
+	viewButton->setSizeMult(1.5f);
 	auto menu = GDMenu::create();
 	menu->addChild(viewButton);
 	_layer->addChild(menu);

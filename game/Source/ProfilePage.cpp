@@ -175,7 +175,7 @@ bool ProfilePage::init(int accountID, bool ownProfile)
 	// button menu (+0x220)
 	auto closeBtn = MenuItemSpriteExtra::create(Sprite::createWithSpriteFrameName("GJ_closeBtn_001.png"),
 		[this](Node*) { onClose(); });
-	closeBtn->setScaleMultiplier(1.6f);
+	closeBtn->setSizeMult(1.6f);
 	_buttonMenu = GDMenu::create();
 	_buttonMenu->setPosition({ (cx - 220.0f) + 10.0f, (cy + 145.0f) - 10.0f });
 	_buttonMenu->addChild(closeBtn);
@@ -186,7 +186,7 @@ bool ProfilePage::init(int accountID, bool ownProfile)
 	prevSprite->setScale(0.8f);
 	// ProfilePage::onPrevPage / onNextPage: loadPage(page -/+ 1)
 	_prevBtn = MenuItemSpriteExtra::create(prevSprite, [this](Node*) { loadPage(_page - 1); });
-	_prevBtn->setScaleMultiplier(2.0f);
+	_prevBtn->setSizeMult(2.0f);
 	_buttonMenu->addChild(_prevBtn);
 	_prevBtn->setPosition(_buttonMenu->convertToNodeSpace({ cx - 195.0f, cy - 53.0f }));
 	_prevBtn->setVisible(false);
@@ -195,7 +195,7 @@ bool ProfilePage::init(int accountID, bool ownProfile)
 	nextSprite->setFlippedX(true);
 	nextSprite->setScale(0.8f);
 	_nextBtn = MenuItemSpriteExtra::create(nextSprite, [this](Node*) { loadPage(_page + 1); });
-	_nextBtn->setScaleMultiplier(2.0f);
+	_nextBtn->setSizeMult(2.0f);
 	_buttonMenu->addChild(_nextBtn);
 	_nextBtn->setPosition(_buttonMenu->convertToNodeSpace({ cx + 195.0f, cy - 53.0f }));
 	_nextBtn->setVisible(false);
@@ -236,7 +236,7 @@ bool ProfilePage::init(int accountID, bool ownProfile)
 	// refresh button, hidden while loading
 	auto updateSprite = Sprite::createWithSpriteFrameName("GJ_updateBtn_001.png");
 	_updateBtn = MenuItemSpriteExtra::create(updateSprite, [this](Node* sender) { onUpdate(sender); });
-	_updateBtn->setScaleMultiplier(1.5f);
+	_updateBtn->setSizeMult(1.5f);
 	_buttonMenu->addChild(_updateBtn);
 	_updateBtn->setPosition(_buttonMenu->convertToNodeSpace({ (cx - 220.0f) + 10.0f, (cy - 145.0f) + 10.0f + 1.0f }));
 	_updateBtn->setVisible(false);
@@ -266,7 +266,7 @@ void ProfilePage::showParentalControls()
 	_buttonMenu->setPosition({ (cx + 130.0f) - 10.0f, (cy + 55.0f) - 10.0f });
 	_mainLayer->addChild(_buttonMenu, 10);
 	auto closeBtn = MenuItemSpriteExtra::create(Sprite::createWithSpriteFrameName("GJ_closeBtn_001.png"), [this](Node*) { onClose(); });
-	closeBtn->setScaleMultiplier(1.5f);
+	closeBtn->setSizeMult(1.5f);
 	_buttonMenu->addChild(closeBtn);
 }
 
@@ -494,7 +494,6 @@ void ProfilePage::addRankAndBadge(const GJUserScore& score)
 		const Vec2 pos = _nameLabel->getPosition() + Vec2(-(nameW * 0.5f) - 16.0f, -1.0f);
 		const char* frame = score._modlevel == 3 ? "modBadge_03_001.png" : score._modlevel == 2 ? "modBadge_02_001.png" : "modBadge_01_001.png";
 		auto badge = MenuItemSpriteExtra::create(Sprite::createWithSpriteFrameName(frame), [this](Node*) { onModBadge(); });
-		badge->setScaleMultiplier(1.1f);
 		_buttonMenu->addChild(badge);
 		placeInMenu(badge, pos);
 		trackPageNode(badge);
@@ -538,7 +537,7 @@ void ProfilePage::addInfoAndCopyName()
 	square->setScale(0.8f);
 	square->setOpacity(0);
 	_nameCopyBtn = MenuItemSpriteExtra::create(square, [this](Node*) { onCopyName(); });
-	_nameCopyBtn->setScaleMultiplier(1.0f);
+	_nameCopyBtn->_animationEnabled = false;   // +0x198
 	_buttonMenu->addChild(_nameCopyBtn);
 	placeInMenu(_nameCopyBtn, _nameLabel->getPosition() + Vec2(0.0f, -2.0f));
 	trackPageNode(_nameCopyBtn);

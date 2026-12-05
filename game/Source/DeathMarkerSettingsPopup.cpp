@@ -16,6 +16,8 @@
 #include "GameToolbox/getTextureString.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <fmt/format.h>
 
 #include "axmol/2d/Label.h"
@@ -30,6 +32,12 @@ namespace
 Label* bmLabel(const char* text, const char* font)
 {
 	return Label::createWithBMFont(GameToolbox::getTextureString(font), text);
+}
+
+// GameManager::sharedState()->m_playLayer (+0x220): the running level, never the editor
+PlayLayer* gmPlayLayer()
+{
+	return GameManager::getInstance()->m_playLayer;
 }
 }
 
@@ -55,15 +63,17 @@ bool DeathMarkerSettingsPopup::init(GJGameLevel* level)
 	const float cx = win.width * 0.5f;
 	const float top = 150.f + win.height * 0.5f;
 
-	// SetupTriggerPopup::init (0xb1a87c): the GJ_square0<n> panel (80x80 insets) at the centre, z -2; the button menu
-	// (items placed through convertToNodeSpace, i.e. at their screen positions)
+	// SetupTriggerPopup::init (0xb1a87c): the GJ_square0<n> panel (80x80 insets, tag 1) at the centre, z -2; the button menu
+	// (z 10) at (w/2, h/2 - height/2 + 24), its items placed at screen positions through convertToNodeSpace
 	auto bg = ui::Scale9Sprite::create(GameToolbox::getTextureString("GJ_square01.png"), Rect(0.f, 0.f, 80.f, 80.f));
 	bg->setContentSize(Size(360.f, 300.f));
-	bg->setPosition(cx, win.height * 0.5f);
 	_mainLayer->addChild(bg, -2);
+	bg->setPosition(cx, win.height * 0.5f);
+	bg->setTag(1);
 	auto menu = GDMenu::create();
-	menu->setPosition(Vec2::zero);
 	_mainLayer->addChild(menu, 10);
+	menu->setPosition(cx, (win.height * 0.5f - 150.f) + 24.f);
+	auto place = [menu](Node* item, float x, float y) { item->setPosition(menu->convertToNodeSpace(Vec2(x, y))); };
 
 	// SetupTriggerPopup::addTitle (0xb1b6c4): bigFont 0.5 at (w/2, top - 14)
 	auto title = bmLabel("Death Markers", "bigFont.fnt");
@@ -76,11 +86,11 @@ bool DeathMarkerSettingsPopup::init(GJGameLevel* level)
 	auto closeBtn = MenuItemSpriteExtra::create(closeSpr, [this](Node*) { this->close(); });
 	closeBtn->setSizeMult(1.5f);
 	menu->addChild(closeBtn);
-	closeBtn->setPosition((cx - 180.f) + 8.f, top - 12.f);
+	place(closeBtn, (cx - 180.f) + 8.f, top - 12.f);
 
 	std::string help = "<cg>Local Markers:</c> Your deaths.\n<cl>Label counts your deaths near that spot.</c>\n \n<cr>Global Markers:</c> "
 					   "Online players.\n";
-	PlayLayer* pl = PlayLayer::getInstance();
+	PlayLayer* pl = gmPlayLayer();
 	if (!pl || pl->_dtGlobalMore)
 		help += "<cl>Of the players that reached the spot:</c>\n<cr>Skull%</c> died here.\n<cr>Wall%</c> never got past it.";
 	else
@@ -88,7 +98,7 @@ bool DeathMarkerSettingsPopup::init(GJGameLevel* level)
 				"the players that died here never beat the level.";
 	auto info = InfoAlertButton::create("Death Markers", help, 0.9f);
 	menu->addChild(info);
-	info->setPosition((cx + 180.f) - 16.f, top - 16.f);
+	place(info, (cx + 180.f) - 16.f, top - 16.f);
 
 	const float leftX = cx - 84.f, rightX = cx + 92.f, labelY = top - 44.f, sliderY = top - 70.f;
 	auto freqTitle = bmLabel("Frequency:", "goldFont.fnt");
@@ -102,7 +112,7 @@ bool DeathMarkerSettingsPopup::init(GJGameLevel* level)
 		"or spots <cy>deadly to everyone</c>.\n<cl>Always</c> shows them on every death.",
 		0.5f);
 	menu->addChild(freqInfo);
-	freqInfo->setPosition(leftX - 62.f, labelY);
+	place(freqInfo, leftX - 62.f, labelY);
 	_frequencyLabel = bmLabel("Normal", "bigFont.fnt");
 	_frequencyLabel->setScale(0.4f);
 	_frequencyLabel->setAnchorPoint(Vec2(0.f, 0.5f));
@@ -144,7 +154,7 @@ bool DeathMarkerSettingsPopup::init(GJGameLevel* level)
 		"Display Duration",
 		"<cg>Increase</c> or <cr>decrease</c> the death marker <cy>display time</c>.\n<cl>Animations are not affected.</c>", 0.5f);
 	menu->addChild(durInfo);
-	durInfo->setPosition(rightX - 57.f, labelY);
+	place(durInfo, rightX - 57.f, labelY);
 	_timescaleLabel = bmLabel("1.0x", "bigFont.fnt");
 	_timescaleLabel->setScale(0.4f);
 	_timescaleLabel->setAnchorPoint(Vec2(0.f, 0.5f));
@@ -186,7 +196,7 @@ bool DeathMarkerSettingsPopup::init(GJGameLevel* level)
 	auto live = [](auto&& f) {
 		return [f]() {
 			f();
-			if (PlayLayer* p = PlayLayer::getInstance()) p->dtLiveMarkersChanged();
+			if (PlayLayer* p = gmPlayLayer()) p->dtLiveMarkersChanged();
 		};
 	};
 	const Toggle toggles[9] = {
@@ -204,7 +214,7 @@ bool DeathMarkerSettingsPopup::init(GJGameLevel* level)
 		 [] {
 			 // onToggleDisabled (0xca58d8): turning them off removes the shown layers first
 			 const bool off = GameManager::getInstance()->toggleGameVariable("0207");
-			 PlayLayer* p = PlayLayer::getInstance();
+			 PlayLayer* p = gmPlayLayer();
 			 if (!p) return;
 			 if (off) p->dtRemoveMarkerLayers();
 			 p->dtLiveMarkersChanged();
@@ -212,7 +222,7 @@ bool DeathMarkerSettingsPopup::init(GJGameLevel* level)
 		{"Hide Labels", "0208", "Hides the count and rate labels.", lx, top - 198.f,
 		 [] {
 			 const bool hidden = GameManager::getInstance()->toggleGameVariable("0208");
-			 if (PlayLayer* p = PlayLayer::getInstance())
+			 if (PlayLayer* p = gmPlayLayer())
 			 {
 				 if (p->_localMarkers) p->_localMarkers->setLabelsVisible(!hidden);
 				 if (p->_globalMarkers) p->_globalMarkers->setLabelsVisible(!hidden);
@@ -234,7 +244,7 @@ bool DeathMarkerSettingsPopup::init(GJGameLevel* level)
 		toggler->setScale(0.62f);
 		toggler->toggle(GameManager::getInstance()->getGameVariable(t.gv));
 		menu->addChild(toggler);
-		toggler->setPosition(t.x, t.y);
+		place(toggler, t.x, t.y);
 		auto label = bmLabel(t.name, "bigFont.fnt");
 		label->setAnchorPoint(Vec2(0.f, 0.5f));
 		label->setScale(0.33f);
@@ -242,15 +252,15 @@ bool DeathMarkerSettingsPopup::init(GJGameLevel* level)
 		_mainLayer->addChild(label, 1);
 		auto tInfo = InfoAlertButton::create(t.name, t.desc, 0.5f);
 		menu->addChild(tInfo);
-		tInfo->setPosition(t.x - 16.f, t.y + 13.f);
+		place(tInfo, t.x - 16.f, t.y + 13.f);
 	}
 
-	auto clearSpr = ButtonSprite::create("Clear Markers", 110, 0, 0.6f, true, "bigFont.fnt", "GJ_button_06.png", 30.f);
+	auto clearSpr = ButtonSprite::create("Clear Markers", 110, 0, 0.6f, true, GameToolbox::getTextureString("bigFont.fnt"), GameToolbox::getTextureString("GJ_button_06.png"), 30.f);
 	clearSpr->setScale(0.85f);
 	auto clear = MenuItemSpriteExtra::create(clearSpr, [this](Node*) { onClearMarkers(); });
 	clear->setSizeMult(1.1f);
 	menu->addChild(clear);
-	clear->setPosition(cx, top - 266.f);
+	place(clear, cx, top - 266.f);
 	return true;
 }
 
@@ -267,7 +277,7 @@ void DeathMarkerSettingsPopup::onFrequencySlider()
 {
 	if (!_frequencySlider) return;
 	int stored, idx;
-	const int step = (int)(_frequencySlider->getValue() * 5.f);
+	const int step = (int)std::lround(_frequencySlider->getValue() * 5.f);   // fcvtas: nearest, ties away from 0
 	if (step < 5 && step < 1)
 	{
 		stored = 1;
@@ -297,7 +307,7 @@ void DeathMarkerSettingsPopup::updateTimescaleLabel(int value)
 void DeathMarkerSettingsPopup::onTimescaleSlider()
 {
 	if (!_timescaleSlider) return;
-	const int step = (int)(_timescaleSlider->getValue() * 15.f);
+	const int step = (int)std::lround(_timescaleSlider->getValue() * 15.f);   // fcvtas
 	int v;
 	if (step < 15 && step < 1) v = 50;
 	else if (step < 15) v = step * 10 + 50;
@@ -306,14 +316,19 @@ void DeathMarkerSettingsPopup::onTimescaleSlider()
 	updateTimescaleLabel(v);
 }
 
-// onClearMarkers (0xca5b78): FLAlertLayer(320) "Clear Markers" / Cancel / Clear, the Clear button on GJ_button_06
+// onClearMarkers (0xca5b78): FLAlertLayer(320) "Clear Markers" / Cancel / Clear, the Clear button on GJ_button_06. The alert
+// closes after either button (FLAlertLayer::onBtn2 runs FLAlert_Clicked, then removes itself).
 void DeathMarkerSettingsPopup::onClearMarkers()
 {
 	auto alert = AlertLayer::create(
 		"Clear Markers",
 		"Clear your saved <cb>death markers</c> for this level? Death stats are not affected. This cannot be undone.", "Cancel",
-		"Clear", 320.f, nullptr, [this](Node*) { clearMarkers(); });
+		"Clear", 320.f, nullptr, nullptr);
 	if (!alert) return;
+	alert->setBtn2Callback([this, alert](Node*) {
+		clearMarkers();
+		alert->close();
+	});
 	if (alert->button2())
 		if (auto* bs = dynamic_cast<ButtonSprite*>(alert->button2()->getNormalImage())) bs->updateBGImage(GameToolbox::getTextureString("GJ_button_06.png"));
 	alert->show();
@@ -324,7 +339,7 @@ void DeathMarkerSettingsPopup::onClearMarkers()
 void DeathMarkerSettingsPopup::clearMarkers()
 {
 	if (_level) GameLevelManager::getInstance()->clearDeathDataInstances(_level, true);
-	if (PlayLayer* p = PlayLayer::getInstance())
+	if (PlayLayer* p = gmPlayLayer())
 	{
 		p->_dtCells.clear();
 		p->_dtCellsDirty = false;
@@ -337,4 +352,20 @@ void DeathMarkerSettingsPopup::clearMarkers()
 	}
 	if (auto* scene = Director::getInstance()->getRunningScene())
 		scene->addChild(TextAlertPopup::create("Death markers cleared", 0.5f, 0.6f, 150), 1000);
+}
+
+#include "SmokeRegistry.h"
+#include "axmol/base/Scheduler.h"
+
+// ui:dmarkers_pause[:<level id>]: a main level that pauses after 3 s (the pause menu's marker button opens this popup)
+OD_SMOKE_UI(dmarkers_pause)
+{
+	static int tag = 0;
+	auto* level = GJGameLevel::createWithMinimumData("Smoke Level", "RobTop", arg.empty() ? 1 : std::atoi(arg.c_str()));
+	Director::getInstance()->replaceScene(PlayLayer::scene(level));
+	Director::getInstance()->getScheduler()->schedule(
+		[](float) {
+			if (PlayLayer* p = PlayLayer::getInstance()) p->pauseGame(false);
+		},
+		&tag, 0.f, 0, 3.f, false, "od_smoke_dmarkers_pause");
 }

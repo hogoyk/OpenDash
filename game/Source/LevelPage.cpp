@@ -244,7 +244,7 @@ bool LevelPage::init(GJGameLevel*)
 	holder->setContentSize(_levelDisplay->getContentSize());
 	_levelDisplay->setPosition(_levelDisplay->getContentSize().width * 0.5f, _levelDisplay->getContentSize().height * 0.5f);
 	auto playItem = GDItem::create(holder, [this](Node* n) { onPlay(n); });
-	playItem->m_fScaleMult = 1.1f;   // +312
+	playItem->m_fScaleMult = 1.1f;   // +0x190 (m_scaleMultiplier)
 	_levelMenu->addChild(playItem);
 	_progressObjects.pushBack(_levelMenu);
 

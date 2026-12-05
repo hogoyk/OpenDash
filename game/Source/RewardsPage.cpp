@@ -56,10 +56,14 @@ namespace
 	}
 
 	// the chest buttons and the free-stuff button share GD's item scaling (the item grows, not its image)
-	MenuItemSpriteExtra* makeItem(Sprite* sprite, std::function<void(Node*)> callback, float scaleMultiplier)
+	// scaleMultiplier = +0x190 (press grow, 0 = the default 1.26), sizeMult = +0x174 (tap area, 0 = unset)
+	MenuItemSpriteExtra* makeItem(Sprite* sprite, std::function<void(Node*)> callback, float scaleMultiplier, float sizeMult)
 	{
 		auto* item = MenuItemSpriteExtra::create(sprite, std::move(callback));
-		item->setScaleMultiplier(scaleMultiplier);
+		if (scaleMultiplier > 0.f)
+			item->setScaleMultiplier(scaleMultiplier);
+		if (sizeMult > 0.f)
+			item->setSizeMult(sizeMult);
 		item->useGDItemScale();
 		return item;
 	}
@@ -127,7 +131,7 @@ bool RewardsPage::init()
 	}
 
 	// close button (size multiplier 1.6) in the page's button menu
-	auto* closeBtn = makeItem(Sprite::createWithSpriteFrameName("GJ_closeBtn_001.png"), [this](Node*) { close(); }, 1.6f);
+	auto* closeBtn = makeItem(Sprite::createWithSpriteFrameName("GJ_closeBtn_001.png"), [this](Node*) { close(); }, 0.f, 1.6f);
 	auto* menu = GDMenu::createWithItems({closeBtn});
 	_buttonMenu = menu;
 	closeBtn->setPosition(menu->convertToNodeSpace(Vec2(midX - 170.f + 10.f, midY + 110.f - 10.f)));
@@ -141,7 +145,7 @@ bool RewardsPage::init()
 	if (!gm->getGameVariable("0218") && !gm->getGameVariable("0219") && !allFollowChests)
 	{
 		auto* freeSprite = Sprite::createWithSpriteFrameName("GJ_freeChestBtn_001.png");
-		auto* freeBtn = makeItem(freeSprite, [this](Node* sender) { onFreeStuff(sender); }, 1.6f);
+		auto* freeBtn = makeItem(freeSprite, [this](Node* sender) { onFreeStuff(sender); }, 0.f, 1.6f);
 		menu->addChild(freeBtn);
 		freeBtn->setPosition(menu->convertToNodeSpace(Vec2(midX + 170.f - 10.f, midY + 110.f - 10.f)));
 		freeSprite->runAction(RepeatForever::create(Sequence::create(
@@ -164,7 +168,7 @@ bool RewardsPage::init()
 
 	// right chest (type 2), then the left one (type 1) lifted by a tenth of the right chest's height
 	auto* rightSprite = Sprite::createWithSpriteFrameName("chest_02_01_001.png");
-	m_rightChest = makeItem(rightSprite, [this](Node* sender) { onReward(sender); }, 1.08f);
+	m_rightChest = makeItem(rightSprite, [this](Node* sender) { onReward(sender); }, 1.08f, 0.f);
 	m_rightChest->_selectSound = "chestClick.ogg";
 	m_rightChest->setTag(2);
 	menu->addChild(m_rightChest);
@@ -172,7 +176,7 @@ bool RewardsPage::init()
 
 	const float liftedBy = rightSprite->getContentSize().height * 0.19999999f;
 	auto* leftSprite = Sprite::createWithSpriteFrameName("chest_01_01_001.png");
-	m_leftChest = makeItem(leftSprite, [this](Node* sender) { onReward(sender); }, 1.08f);
+	m_leftChest = makeItem(leftSprite, [this](Node* sender) { onReward(sender); }, 1.08f, 0.f);
 	m_leftChest->setTag(1);
 	m_leftChest->_selectSound = "chestClick.ogg";
 	menu->addChild(m_leftChest);

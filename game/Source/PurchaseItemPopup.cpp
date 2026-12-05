@@ -103,12 +103,12 @@ bool PurchaseItemPopup::init(const GJStoreItem* item)
 	menu->setPosition(Vec2::zero);
 	_mainLayer->addChild(menu, 10);
 	auto cancelSpr = ButtonSprite::create("Cancel", 50, 0, 0.6f, true, GameToolbox::getTextureString("bigFont.fnt"),
-										  "GJ_button_06.png", 30.f);
+										  GameToolbox::getTextureString("GJ_button_06.png"), 30.f);
 	auto cancel = MenuItemSpriteExtra::create(cancelSpr, [this](Node*) { close(); });
 	cancel->useGDItemScale();
 	menu->addChild(cancel);
 	auto buySpr = ButtonSprite::create("Buy", 50, 0, 0.6f, true, GameToolbox::getTextureString("bigFont.fnt"),
-									   "GJ_button_01.png", 30.f);
+									   GameToolbox::getTextureString("GJ_button_01.png"), 30.f);
 	auto buy = MenuItemSpriteExtra::create(buySpr, [this](Node*) { onPurchase(); });
 	buy->useGDItemScale();
 	menu->addChild(buy);

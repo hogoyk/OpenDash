@@ -45,6 +45,7 @@ bool ScrollableContentLayer::initWithSize(const Size& size)
 {
 	if (!ClippingRectangleNode::init()) return false;
 	setClippingEnabled(true);
+	setIgnoreAnchorPointForPosition(true);   // a CCLayer in GD: placed by its bottom-left corner whatever the anchor
 	setContentSize(size);
 	setAnchorPoint(Vec2(0.5f, 0.5f));
 	_content = Node::create();

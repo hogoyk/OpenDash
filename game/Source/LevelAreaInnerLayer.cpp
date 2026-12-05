@@ -108,7 +108,7 @@ bool LevelAreaInnerLayer::init(bool returning)
 		Sprite* doorSpr = Sprite::createWithSpriteFrameName(frame);
 		MenuItemSpriteExtra* door = MenuItemSpriteExtra::create(doorSpr, [this](Node* n) { onDoor(n); });
 		// GD: animation off (+0x198), colour on (+0x199)
-		door->setScaleMultiplier(1.f);
+		door->_animationEnabled = false;
 		door->_colorEnabled = true;
 		door->setTag(levelID);
 		doorMenu->addChild(door);

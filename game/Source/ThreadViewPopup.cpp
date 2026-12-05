@@ -212,7 +212,7 @@ void ThreadViewPopup::buildHeader()
 		auto spr = Sprite::createWithSpriteFrameName("GJ_closeBtn_001.png");
 		spr->setScale(0.8f);
 		auto item = MenuItemSpriteExtra::create(spr, [this](Node*) { close(); });
-		item->setScaleMultiplier(1.5f);
+		item->setSizeMult(1.5f);
 		_menu->addChild(item);
 		item->setPosition(OnlineUI::toMenu(_menu, {cx - kHW + 8.f, cy + kHH - 8.f}));
 	}
@@ -220,7 +220,7 @@ void ThreadViewPopup::buildHeader()
 		auto dots = Label::createWithBMFont(GameToolbox::getTextureString("bigFont.fnt"), "...");
 		dots->setScale(0.55f);
 		auto item = MenuItemSpriteExtra::create(dots, [this](Node*) { openOptions(); });
-		item->setScaleMultiplier(1.6f);
+		item->setSizeMult(1.6f);
 		_menu->addChild(item);
 		item->setPosition(OnlineUI::toMenu(_menu, {cx + kHW - 20.f, top}));
 	}
@@ -228,14 +228,14 @@ void ThreadViewPopup::buildHeader()
 		auto spr = Sprite::createWithSpriteFrameName("GJ_updateBtn_001.png");
 		spr->setScale(0.85f);
 		auto item = MenuItemSpriteExtra::create(spr, [this](Node*) { pollUpdate(); });
-		item->setScaleMultiplier(1.2f);
+		item->setSizeMult(1.2f);
 		_menu->addChild(item);
 		item->setPosition(OnlineUI::toMenu(_menu, {cx + kHW - 76.f, top}));
 	}
 	{
 		auto spr = Sprite::createWithSpriteFrameName("sideBtn_search_001.png");
 		auto item = MenuItemSpriteExtra::create(spr, [this](Node*) { openSearch(); });
-		item->setScaleMultiplier(1.2f);
+		item->setSizeMult(1.2f);
 		_menu->addChild(item);
 		item->setPosition(OnlineUI::toMenu(_menu, {cx + kHW - 48.f, top}));
 	}
@@ -243,7 +243,7 @@ void ThreadViewPopup::buildHeader()
 	{
 		auto spr = Sprite::createWithSpriteFrameName("sideBtn_config_001.png");
 		auto item = MenuItemSpriteExtra::create(spr, [this](Node*) { openDescription(); });
-		item->setScaleMultiplier(1.2f);
+		item->setSizeMult(1.2f);
 		_menu->addChild(item);
 		item->setPosition(OnlineUI::toMenu(_menu, {cx + kHW - 104.f, top}));
 	}

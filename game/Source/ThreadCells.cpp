@@ -212,6 +212,7 @@ bool GJThreadCell::init(const GJMessageThread& t, float w, float h, int row)
 	dots->setScale(0.45f);
 	auto opts = MenuItemSpriteExtra::create(dots, [this](Node*) { if (onOptions) onOptions(thread); });
 	opts->setContentSize({36.f, 34.f});
+	opts->setSizeMult(1.0f);   // +0x174
 	dots->setPosition({18.f, 17.f});
 	menu->addChild(opts);
 	opts->setPosition({w - 46.f, h * 0.5f + 2.f});
@@ -222,7 +223,8 @@ bool GJThreadCell::init(const GJMessageThread& t, float w, float h, int row)
 	square->setScaleY(h / 60.f);
 	square->setOpacity(0);
 	auto open = MenuItemSpriteExtra::create(square, [this](Node*) { if (onOpen) onOpen(thread); });
-	open->setScaleMultiplier(1.0f);
+	open->setSizeMult(1.0f);   // +0x174
+	open->_animationEnabled = false;   // +0x198
 	menu->addChild(open, -1);
 	open->setPosition({(w - 44.f) * 0.5f, h * 0.5f});
 	return true;

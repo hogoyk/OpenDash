@@ -125,8 +125,8 @@ void LevelBindingsLayer::rebuildRows()
 
 		auto bgSpr = ui::Scale9Sprite::create(GameToolbox::getTextureString("square02_small.png"));
 		bgSpr->setContentSize({rowW, 30.f});
-		bgSpr->setOpacity(r % 2 == 0 ? 70 : 40);
 		bgSpr->setColor(Color32(0, 0, 0));
+		bgSpr->setOpacity(r % 2 == 0 ? 70 : 40);   // after the colour: setColor(Color32) also sets the alpha
 		bgSpr->setPosition({rowW * 0.5f, y});
 		_rows->addChild(bgSpr, 0);
 

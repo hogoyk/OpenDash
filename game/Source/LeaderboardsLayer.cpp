@@ -266,7 +266,7 @@ void LeaderboardsLayer::setupTabs()
 		if (!icon)
 			continue;
 		icon->setScale(0.9f);
-		auto btn = ButtonSprite::create(icon, 32, 0, 32.f, 1.f, false, "GJ_button_01.png", false);
+		auto btn = ButtonSprite::create(icon, 32, 0, 32.f, 1.f, false, GameToolbox::getTextureString("GJ_button_01.png"), false);
 		auto item = OnlineUI::item(btn, [this, i](Node*) { onStat(i); });
 		item->setScale(0.6f);
 		menu->addChild(item);
@@ -315,7 +315,7 @@ void LeaderboardsLayer::toggleTabButtons()
 	for (int i = 0; i < (int)_statButtons.size(); i++)
 	{
 		auto& [btn, item] = _statButtons[i];
-		btn->updateBGImage(i == _stat ? "GJ_button_02.png" : "GJ_button_01.png");
+		btn->updateBGImage(GameToolbox::getTextureString(i == _stat ? "GJ_button_02.png" : "GJ_button_01.png"));
 		item->setEnabled(_type != 3);
 	}
 }

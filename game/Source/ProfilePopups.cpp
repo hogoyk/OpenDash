@@ -55,15 +55,15 @@ bool MyStuffPopup::init(const GJUserScore& score)
 	title->setPosition({ cx, (cy + 50.0f) - 22.0f });
 	_mainLayer->addChild(title, 5);
 
-	// close: GJ_closeBtn scale 0.8, press 1.6, at (cx-120+4, cy+50-4)
+	// close: GJ_closeBtn scale 0.8, size mult 1.6, at (cx-120+4, cy+50-4)
 	auto closeSprite = Sprite::createWithSpriteFrameName("GJ_closeBtn_001.png");
 	closeSprite->setScale(0.8f);
 	auto closeBtn = MenuItemSpriteExtra::create(closeSprite, [this](Node*) { close(); });
-	closeBtn->setScaleMultiplier(1.6f);
+	closeBtn->setSizeMult(1.6f);
 	menu->addChild(closeBtn);
 	closeBtn->setPosition(menu->convertToNodeSpace({ (cx - 120.0f) + 4.0f, (cy + 50.0f) - 4.0f }));
 
-	// one button per non-empty link, in GD's order (YouTube, Twitter, Twitch, TikTok, Instagram); press 1.2
+	// one button per non-empty link, in GD's order (YouTube, Twitter, Twitch, TikTok, Instagram); size mult 1.2
 	const char* icons[5] = { "gj_ytIcon_001.png", "gj_twIcon_001.png", "gj_twitchIcon_001.png",
 		"gj_instaIcon_001.png", "gj_tiktokIcon_001.png" };
 	const int order[5] = { 0, 1, 2, 4, 3 };   // decomp order: yt, tw, twitch, tiktok (0x280), insta (0x260)
@@ -77,7 +77,7 @@ bool MyStuffPopup::init(const GJUserScore& score)
 				Application::getInstance()->openURL(socialURL(_score, sender->getTag()));
 			});
 		item->setTag(kind);
-		item->setScaleMultiplier(1.2f);
+		item->setSizeMult(1.2f);
 		menu->addChild(item);
 		items.push_back(item);
 	}

@@ -123,8 +123,7 @@ bool OptionsLayer::init()
 	auto vault = MenuItemSpriteExtra::create(lockSpr, [dropdown, lastVaultDialog](Node*) {
 		if (*dropdown) onSecretVault(*dropdown, *lastVaultDialog);
 	});
-	vault->setSizeMult(1.5f);
-	vault->setScaleMultiplier(1.5f);   // the decomp writes 1.5 to the item's +372 (m_scaleMultiplier)
+	vault->setSizeMult(1.5f);   // +372 (m_fSizeMult); the press scale stays 1.26
 	vaultMenu->addChild(vault);
 	vault->setPosition({win.x * 0.5f - 20.f, win.y * 0.5f - 13.f});
 

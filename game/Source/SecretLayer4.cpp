@@ -123,11 +123,11 @@ bool SecretLayer4::init()
 	updateMessageLabel(getMessage());
 
 	auto inputBackground = ui::Scale9Sprite::create(GameToolbox::getTextureString("square02b_small.png"), Rect(0.f, 0.f, 40.f, 40.f));
-	inputBackground->setOpacity(100);
 	inputBackground->setContentSize(Size(200.f, 40.f));
 	addChild(inputBackground, -2);
 	inputBackground->setPosition(inputPos);
 	inputBackground->setColor(Color32(0, 0, 0));
+	inputBackground->setOpacity(100);   // after the colour: setColor(Color32) also sets the alpha
 
 	_searchInput = GDTextInput::create(180.f, 50.f, "...", "bigFont.fnt");
 	addChild(_searchInput, 20);

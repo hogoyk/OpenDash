@@ -56,10 +56,10 @@ bool TutorialLayer::init()
 	_mainLayer->addChild(_buttonMenu, 10);
 
 	_nextButton = MenuItemSpriteExtra::create(
-		ButtonSprite::create("Next", 220, 0, 0.6f, false, "bigFont.fnt", "GJ_button_01.png", 40.f), [this](Node*) { onNext(); });
+		ButtonSprite::create("Next", 220, 0, 0.6f, false, GameToolbox::getTextureString("bigFont.fnt"), GameToolbox::getTextureString("GJ_button_01.png"), 40.f), [this](Node*) { onNext(); });
 	_buttonMenu->addChild(_nextButton);
 	_exitButton = MenuItemSpriteExtra::create(
-		ButtonSprite::create("Exit", 220, 0, 0.6f, false, "bigFont.fnt", "GJ_button_01.png", 40.f), [this](Node*) { close(); });
+		ButtonSprite::create("Exit", 220, 0, 0.6f, false, GameToolbox::getTextureString("bigFont.fnt"), GameToolbox::getTextureString("GJ_button_01.png"), 40.f), [this](Node*) { close(); });
 	_buttonMenu->addChild(_exitButton);
 
 	// both sit at the window's bottom right, given in the scene's space and moved into the menu's
