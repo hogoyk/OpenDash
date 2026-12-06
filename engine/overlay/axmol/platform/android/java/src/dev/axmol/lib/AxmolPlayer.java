@@ -515,52 +515,34 @@ public class AxmolPlayer extends FrameLayout {
         }
     }
 
+    // every key the game knows (AxmolPlayerJni's map; a physical keyboard's letters, digits, modifiers...) goes to it,
+    // with the typed character for text boxes; the rest (volume...) to the system
     @Override
     public boolean onKeyDown(final int pKeyCode, final KeyEvent pKeyEvent) {
-        switch (pKeyCode) {
-            case KeyEvent.KEYCODE_BACK:
-            case KeyEvent.KEYCODE_MENU:
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-            case KeyEvent.KEYCODE_DPAD_UP:
-            case KeyEvent.KEYCODE_DPAD_DOWN:
-            case KeyEvent.KEYCODE_ENTER:
-            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-            case KeyEvent.KEYCODE_DPAD_CENTER:
-                AxmolEngine.runOnAxmolThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        AxmolPlayer.nativeKeyEvent(pKeyCode, true);
-                    }
-                });
-                return true;
-            default:
-                return super.onKeyDown(pKeyCode, pKeyEvent);
-        }
+        if (!AxmolPlayer.nativeIsGameKey(pKeyCode)) return super.onKeyDown(pKeyCode, pKeyEvent);
+        final int phase = pKeyEvent.getRepeatCount() > 0 ? 2 : 1;
+        final boolean modified = pKeyEvent.isCtrlPressed() || pKeyEvent.isAltPressed() || pKeyEvent.isMetaPressed();
+        final int ch = modified ? 0 : pKeyEvent.getUnicodeChar();
+        AxmolEngine.runOnAxmolThread(new Runnable() {
+            @Override
+            public void run() {
+                AxmolPlayer.nativeKeyPhase(pKeyCode, phase);
+                if (ch >= 0x20 && ch != 0x7f) AxmolPlayer.nativeInsertText(new String(Character.toChars(ch)));
+            }
+        });
+        return true;
     }
 
     @Override
     public boolean onKeyUp(final int keyCode, KeyEvent event) {
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_BACK:
-            case KeyEvent.KEYCODE_MENU:
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-            case KeyEvent.KEYCODE_DPAD_UP:
-            case KeyEvent.KEYCODE_DPAD_DOWN:
-            case KeyEvent.KEYCODE_ENTER:
-            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-            case KeyEvent.KEYCODE_DPAD_CENTER:
-                AxmolEngine.runOnAxmolThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        AxmolPlayer.nativeKeyEvent(keyCode, false);
-                    }
-                });
-                return true;
-            default:
-                return super.onKeyUp(keyCode, event);
-        }
+        if (!AxmolPlayer.nativeIsGameKey(keyCode)) return super.onKeyUp(keyCode, event);
+        AxmolEngine.runOnAxmolThread(new Runnable() {
+            @Override
+            public void run() {
+                AxmolPlayer.nativeKeyPhase(keyCode, 0);
+            }
+        });
+        return true;
     }
 
     // ===========================================================
@@ -801,6 +783,9 @@ public class AxmolPlayer extends FrameLayout {
     public static native void nativeTouchesCancel(int[] ids, float[] xs, float[] ys, float[] pressures, int size);
 
     public static native boolean nativeKeyEvent(final int keyCode, boolean isPressed);
+    public static native boolean nativeIsGameKey(final int keyCode);
+    // phase 0 = up, 1 = down, 2 = repeat
+    public static native void nativeKeyPhase(final int keyCode, final int phase);
 
     public static native void nativeOnSurfaceCreated(Object surface, final int width, final int height, boolean isWarmStart);
 

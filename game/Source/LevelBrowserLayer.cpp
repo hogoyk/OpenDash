@@ -1020,28 +1020,27 @@ void LevelBrowserLayer::onExportSelected()
 	for (GJGameLevel* l : _pageLevels)
 		if (l->_selected) picked.push_back(l);
 	if (picked.empty()) return;
-	const int n = exportLevels(picked);
-	if (n < 0) return;
-	if (n == 0)
-	{
-		AlertLayer::create("Error", "Failed to export levels.", "OK", 250.f, nullptr)->show();
-		return;
-	}
-	addChild(TextAlertPopup::create(n == 1 ? "Level exported!" : fmt::format("{} levels exported!", n), 0.5f, 0.6f, 0x96));
+	retain();
+	exportLevels(picked, [this](int n) {
+		if (n == 0) AlertLayer::create("Error", "Failed to export levels.", "OK", 250.f, nullptr)->show();
+		else if (n > 0) addChild(TextAlertPopup::create(n == 1 ? "Level exported!" : fmt::format("{} levels exported!", n), 0.5f, 0.6f, 0x96));
+		release();
+	});
 }
 
 // 0x3e9ae0 + 0x3e9b20
 void LevelBrowserLayer::onImport()
 {
-	const int n = LocalLevelManager::sharedState()->importLevels(_searchObject->_folder);
-	if (n < 0) return;
-	if (n == 0)
-	{
-		AlertLayer::create("Info", "No levels were imported.", "OK", 250.f, nullptr)->show();
-		return;
-	}
-	addChild(TextAlertPopup::create(n == 1 ? "Level imported!" : fmt::format("{} levels imported!", n), 0.5f, 0.6f, 0x96));
-	loadPage(_searchObject);
+	retain();
+	LocalLevelManager::sharedState()->importLevels(_searchObject->_folder, [this](int n) {
+		if (n == 0) AlertLayer::create("Info", "No levels were imported.", "OK", 250.f, nullptr)->show();
+		else if (n > 0 && getParent())
+		{
+			addChild(TextAlertPopup::create(n == 1 ? "Level imported!" : fmt::format("{} levels imported!", n), 0.5f, 0.6f, 0x96));
+			loadPage(_searchObject);
+		}
+		release();
+	});
 }
 
 // CreatorLayer::onMapPacks (2.2081 0x9db40): GJSearchObject::create(9) in the browser, the packs list

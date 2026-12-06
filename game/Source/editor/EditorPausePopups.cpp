@@ -30,18 +30,13 @@
 #include "GameToolbox/nodes.h"
 #include "fmt/format.h"
 
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#include <shellapi.h>
-#endif
+#include "GameToolbox/filepicker.h"
 
 using namespace ax;
 
 namespace
 {
-	bool isFolder(const std::string& path)
+	[[maybe_unused]] bool isFolder(const std::string& path)
 	{
 #ifdef _WIN32
 		const DWORD a = GetFileAttributesA(path.c_str());
@@ -287,6 +282,24 @@ namespace
 			std::string heading = "Backup Directory:";
 			Color32 color(255, 255, 255, 255);
 			std::string shown = _dir;
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+			// the backups stay in the game's storage; a linked folder gets a copy of each
+			const std::string linked = filepicker::linkedFolderName();
+			if (!linked.empty())
+			{
+				heading = "Backups are also copied to:";
+				shown = linked;
+			}
+			else
+			{
+				heading = "Backup Directory (default):";
+#ifdef __EMSCRIPTEN__
+				shown = "browser storage";
+#else
+				shown = "app storage";
+#endif
+			}
+#else
 			if (_dir.empty())
 			{
 				heading = "Backup Directory (default):";
@@ -297,6 +310,7 @@ namespace
 				heading = "Backup Directory (missing, using default):";
 				color = Color32(255, 90, 90, 255);
 			}
+#endif
 			if (shown.size() > 0x37) shown = "..." + shown.substr(shown.size() - 0x34);
 			_heading->setString(heading);
 			_heading->setColor(color);
@@ -309,26 +323,58 @@ namespace
 		// 0x9c610
 		void selectFolder()
 		{
-			std::string dir;
-			if (!pickFolder("Select Backup Directory", dir)) return;
-			_dir = dir;
-			GameManager::getInstance()->set<std::string>("autoBackupDir", _dir);
-			updateDirectory();
+			retain();
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+			if (!filepicker::linkedFolderSupported())
+			{
+				AlertLayer::create("Not Supported", "This browser cannot save to a folder on your device, so backups stay in <cy>browser storage</c>. "
+								   "<cg>Chrome</c> and <cg>Edge</c> can also copy them to a folder.", "OK", 320.f, nullptr)->show();
+				release();
+				return;
+			}
+			filepicker::linkFolder([this](std::string name) {
+				if (!name.empty())
+				{
+					// the backups made so far are copied too
+					const std::string dir = backupDirectorySlash();
+					for (const BackupFile& b : listBackups(dir))
+						filepicker::linkedFolderWrite(b.file, FileUtils::getInstance()->getStringFromFile(dir + b.file));
+					updateDirectory();
+				}
+				release();
+			});
+#else
+			filepicker::pickFolder("Select Backup Directory", [this](std::string dir, filepicker::Status status) {
+				if (status == filepicker::Status::Unavailable) showNoFileDialog();
+				else if (status == filepicker::Status::Picked)
+				{
+					_dir = dir;
+					GameManager::getInstance()->set<std::string>("autoBackupDir", _dir);
+					updateDirectory();
+				}
+				release();
+			});
+#endif
 		}
 
 		// 0x9c830
 		void openFolder()
 		{
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+			const std::string linked = filepicker::linkedFolderName();
+			if (linked.empty())
+				AlertLayer::create("Backups", "Backups are kept in the game's storage. Use <cy>Select Folder</c> to also copy them to a folder on your device.",
+								   "OK", 320.f, nullptr)->show();
+			else if (!filepicker::openLinkedFolder())
+				AlertLayer::create("Backups", fmt::format("Backups are copied to the folder <cy>{}</c> on your device.", linked), "OK", 320.f, nullptr)->show();
+#else
 			if (!_dir.empty() && !isFolder(_dir))
 			{
 				addChild(TextAlertPopup::create("Directory not found", 0.5f, 0.6f, 0x96), 100);
 				return;
 			}
 			const std::string path = backupDirectory();
-#ifdef _WIN32
-			if (isFolder(path)) ShellExecuteA(nullptr, "open", path.c_str(), nullptr, nullptr, SW_SHOWDEFAULT);
-#else
-			(void)path;
+			if (isFolder(path)) filepicker::openFolder(path);
 #endif
 		}
 

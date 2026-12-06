@@ -673,9 +673,12 @@ void EditLevelLayer::onSetFolder()
 // 0x17cc10: LocalLevelManager's export of this level
 void EditLevelLayer::onExport()
 {
-	const int result = exportLevels({_level});
-	if (result >= 1) addChild(TextAlertPopup::create("Level exported!", 0.5f, 0.6f, 150), 100);
-	else if (result == 0) AlertLayer::create("Error", "Failed to export level.", "OK", 250.f, nullptr)->show();
+	retain();
+	exportLevels({_level}, [this](int result) {
+		if (result >= 1) addChild(TextAlertPopup::create("Level exported!", 0.5f, 0.6f, 150), 100);
+		else if (result == 0) AlertLayer::create("Error", "Failed to export level.", "OK", 250.f, nullptr)->show();
+		release();
+	});
 }
 
 // EditLevelLayer::onBack (0x17cdf0): the last browser search; My Levels after New (+0x540) or without one

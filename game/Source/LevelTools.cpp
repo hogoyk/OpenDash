@@ -17,6 +17,7 @@
 #include "GameToolbox/savefile.h"
 #include "GameManager.h"
 #include "editor/LocalLevelExport.h"
+#include "GameToolbox/filepicker.h"
 
 // LevelTools::verifyLevelIntegrity (2.2091 0x467e80): a main level's string must have the length GD ships it with
 bool LevelTools::verifyLevelIntegrity(std::string_view levelData, int id)
@@ -103,7 +104,6 @@ GJGameLevel* LevelTools::getLevel(int levelID, bool dontGetLevelString)
 	GJGameLevel* level = GJGameLevel::create();
 	level->_levelID = e->id;
 	level->_levelName = e->name ? std::string(e->name) : getAudioTitle(e->track);
-	level->_musicID = e->track;
 	level->_officialSongID = e->track;
 	level->_difficulty = e->difficulty;
 	level->_stars = e->stars;
@@ -374,11 +374,20 @@ void LocalLevelManager::removeLevel(GJGameLevel* level)
 
 // 0x46ecf0: decompressString(data, false, 11) -> GJGameLevel::createWithString; a level with no string is skipped, the
 // rest become unverified local levels (levelType 2, id 0) by the player
-int LocalLevelManager::importLevels(int folder)
+void LocalLevelManager::importLevels(int folder, std::function<void(int)> done)
 {
-	std::vector<std::string> files;
-	if (!pickOpenFiles("Import Levels", "GD Level Files (*.gdlvl)", "gdlvl", files)) return -1;
-	return importLevelFiles(files, folder);
+	filepicker::openFiles("Import Levels", "GD Level Files (*.gdlvl)", {"gdlvl"}, "*/*", true,
+						  [this, folder, done](std::vector<std::string> files, filepicker::Status status) {
+							  if (status != filepicker::Status::Picked)
+							  {
+								  if (status == filepicker::Status::Unavailable) showNoFileDialog();
+								  done(-1);
+								  return;
+							  }
+							  const int n = importLevelFiles(files, folder);
+							  filepicker::discardPicked(files);
+							  done(n);
+						  });
 }
 
 int LocalLevelManager::importLevelFiles(const std::vector<std::string>& files, int folder)

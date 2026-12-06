@@ -7,6 +7,9 @@
 #include <axmol/base/Director.h>
 #include <axmol/scene/Scene.h>
 #include <axmol/base/EventDispatcher.h>
+#include <axmol/base/EventType.h>
+#include <axmol/base/KeyboardEventListener.h>
+#include <axmol/platform/RenderView.h>
 
 USING_NS_AX;
 
@@ -247,6 +250,48 @@ int GameToolbox::vkForKeyCode(EventKeyboard::KeyCode code)
 	}
 }
 
+#ifndef _WIN32
+namespace
+{
+	// held modifier keys, one bit per left / right key
+	enum : unsigned { kLCtrl = 1, kRCtrl = 2, kLAlt = 4, kRAlt = 8, kLShift = 16, kRShift = 32 };
+	unsigned s_modifiers = 0;
+
+	unsigned modifierBit(EventKeyboard::KeyCode code)
+	{
+		using K = EventKeyboard::KeyCode;
+		switch (code)
+		{
+		case K::KEY_LEFT_CTRL: return kLCtrl;
+		case K::KEY_RIGHT_CTRL: return kRCtrl;
+		case K::KEY_LEFT_ALT: return kLAlt;
+		case K::KEY_RIGHT_ALT: return kRAlt;
+		case K::KEY_LEFT_SHIFT: return kLShift;
+		case K::KEY_RIGHT_SHIFT: return kRShift;
+		default: return 0;
+		}
+	}
+}
+#endif
+
+void GameToolbox::startModifierTracking()
+{
+#ifndef _WIN32
+	static bool started = false;
+	if (started) return;
+	started = true;
+	auto* dispatcher = Director::getInstance()->getEventDispatcher();
+	// ahead of every other key listener, never consuming the key
+	auto* listener = EventListenerKeyboard::create();
+	listener->onKeyPressed = [](KeyboardEvent* e) { s_modifiers |= modifierBit(e->getKeyCode()); };
+	listener->onKeyReleased = [](KeyboardEvent* e) { s_modifiers &= ~modifierBit(e->getKeyCode()); };
+	dispatcher->addEventListenerWithFixedPriority(listener, -0x7fffffff);
+	// a key released while the window was in the background never reports it
+	dispatcher->addCustomEventListener(ax::RenderView::EVENT_WINDOW_UNFOCUSED, [](ax::CustomEvent*) { s_modifiers = 0; });
+	dispatcher->addCustomEventListener(EVENT_COME_TO_BACKGROUND, [](ax::CustomEvent*) { s_modifiers = 0; });
+#endif
+}
+
 void GameToolbox::modifiersDown(bool& ctrl, bool& alt, bool& shift)
 {
 #ifdef _WIN32
@@ -255,6 +300,8 @@ void GameToolbox::modifiersDown(bool& ctrl, bool& alt, bool& shift)
 	alt = down(VK_MENU);
 	shift = down(VK_SHIFT);
 #else
-	ctrl = alt = shift = false;
+	ctrl = (s_modifiers & (kLCtrl | kRCtrl)) != 0;
+	alt = (s_modifiers & (kLAlt | kRAlt)) != 0;
+	shift = (s_modifiers & (kLShift | kRShift)) != 0;
 #endif
 }

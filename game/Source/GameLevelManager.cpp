@@ -1494,7 +1494,6 @@ static GJGameLevel* levelFromJson(const nlohmann::json& e, std::string (*dataPat
 		l->_sfxIDs = e.value("sfxIDs", std::string());
 		l->_songSize = e.value("songSize", 0);
 		l->_officialSongID = e.value("track", 0);
-		l->_musicID = l->_officialSongID;
 		l->_dailyNumber = e.value("daily", 0);
 		l->_starsRequested = e.value("requested", 0);
 		l->_uploadDate = e.value("uploaded", std::string());
@@ -1811,7 +1810,6 @@ GJGameLevel* GameLevelManager::getMainLevel(int levelID, bool dontGetLevelString
 		l->_coins = fresh->_coins;
 		l->_requiredCoins = fresh->_requiredCoins;
 		l->_levelName = fresh->_levelName;
-		l->_musicID = fresh->_musicID;
 		l->_officialSongID = fresh->_officialSongID;
 		l->_demon = fresh->_demon;
 		l->_difficulty = fresh->_difficulty;

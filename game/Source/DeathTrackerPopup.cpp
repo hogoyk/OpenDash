@@ -1519,7 +1519,8 @@ void DeathTrackerOptionsPopup::onClearData()
 #include "DeathMarkerSettingsPopup.h"
 #include "GameToolbox/rand.h"
 
-// ui:dtrack[:opts|:markers|:<view 0-3>]: the tracker on a level with three sessions of made-up deaths
+// ui:dtrack[:opts|:markers]: test screen (OPENDASH_SMOKE only) - the tracker, its options or the marker settings on a
+// generated level with three sessions of random deaths
 OD_SMOKE_UI(dtrack)
 {
 	auto* level = GJGameLevel::createWithMinimumData("Smoke Level", "RobTop", 999001);

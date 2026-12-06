@@ -10,6 +10,10 @@
 #include <system_error>
 #include <thread>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #include <memory>
 #include <set>
 
@@ -26,6 +30,7 @@
 #include "axmol/ui/Scale9Sprite.h"
 #include "GameManager.h"
 #include "EditorPausePopups.h"
+#include "GameToolbox/filepicker.h"
 #include "GameToolbox/gdsave.h"
 #include "GameToolbox/nodes.h"
 #include "axmol/platform/FileUtils.h"
@@ -57,6 +62,14 @@ namespace
 			else if (!std::isdigit((unsigned char)s[i]))
 				return false;
 		}
+		return true;
+	}
+
+	// a backup file gone: its copy in the linked folder (web / Android) too
+	bool removeBackup(const std::string& dirSlash, const std::string& file)
+	{
+		if (std::remove((dirSlash + file).c_str()) != 0) return false;
+		filepicker::linkedFolderRemove(file);
 		return true;
 	}
 
@@ -159,7 +172,7 @@ int pruneBackups(const std::string& dirSlash, int limit, const std::string& pref
 	{
 		if (b.key.empty()) continue;
 		if (++count[b.key] <= limit) continue;
-		if (dryRun || std::remove((dirSlash + b.file).c_str()) == 0) removed++;
+		if (dryRun || removeBackup(dirSlash, b.file)) removed++;
 	}
 	return removed;
 }
@@ -194,8 +207,14 @@ void writeLevelFile(std::string path, std::string data, std::string pruneDir, st
 	s_writing = true;
 	auto job = [path = std::move(path), data = std::move(data), pruneDir = std::move(pruneDir), prunePrefix = std::move(prunePrefix), pruneLimit]() {
 		std::string out;
-		if (GameToolbox::gdCompress(data, out, 1)) writeAtomic(path, out);
+		const bool written = GameToolbox::gdCompress(data, out, 1) && writeAtomic(path, out);
+		// a backup is copied to the linked folder (web / Android)
+		if (written && !pruneDir.empty()) filepicker::linkedFolderWrite(path.substr(path.find_last_of("/\\") + 1), out);
 		if (!pruneDir.empty()) pruneBackups(pruneDir, pruneLimit, prunePrefix);
+#ifdef __EMSCRIPTEN__
+		// persist the browser storage now (shell_opendash.html Module.odSyncfs)
+		EM_ASM({ if (Module.odSyncfs) Module.odSyncfs(); else FS.syncfs(false, function() {}); });
+#endif
 		s_writing = false;
 	};
 #if defined(__EMSCRIPTEN__)
@@ -506,7 +525,7 @@ namespace
 			auto alert = AlertLayer::create("Delete Backup", fmt::format("Delete the backup <cy>{}</c> from {}?", b.name, b.date), "Cancel", "Delete", 250.f, nullptr, nullptr);
 			alert->setBtn2Callback([this, alert, b](Node*) {
 				alert->close();
-				std::remove((_dir + b.file).c_str());
+				removeBackup(_dir, b.file);
 				reload();
 			});
 			alert->show();
@@ -525,7 +544,7 @@ namespace
 				"Cancel", "Delete", 380.f, nullptr, nullptr);
 			alert->setBtn2Callback([this, alert](Node*) {
 				alert->close();
-				for (const std::string& file : _selected) std::remove((_dir + file).c_str());
+				for (const std::string& file : _selected) removeBackup(_dir, file);
 				_selected.clear();
 				reload();
 			});

@@ -1,7 +1,7 @@
 #pragma once
 
 // File pick (PickMode::OpenFile) for Jukebox's "select a song file": Windows Open dialog; web <input type=file> copied into the
-// in-memory file system; elsewhere an error. Callback on the main thread: (error, path), neither = nothing chosen.
+// in-memory file system; elsewhere filepicker's dialogs (zenity / kdialog, Android's document picker: a copy). Callback on the main thread: (error, path), neither = nothing chosen.
 
 #include <functional>
 #include <optional>

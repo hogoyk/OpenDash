@@ -215,17 +215,96 @@ static void axmolDispatchContextLost(bool isWarmStart)
 #define KEYCODE_PLAY        0x7e
 #define KEYCODE_DPAD_CENTER 0x17
 
-static std::unordered_map<int, ax::KeyboardEvent::KeyCode> g_keyCodeMap = {
-    {KEYCODE_BACK, ax::KeyboardEvent::KeyCode::KEY_ESCAPE},
-    {KEYCODE_MENU, ax::KeyboardEvent::KeyCode::KEY_MENU},
-    {KEYCODE_DPAD_UP, ax::KeyboardEvent::KeyCode::KEY_DPAD_UP},
-    {KEYCODE_DPAD_DOWN, ax::KeyboardEvent::KeyCode::KEY_DPAD_DOWN},
-    {KEYCODE_DPAD_LEFT, ax::KeyboardEvent::KeyCode::KEY_DPAD_LEFT},
-    {KEYCODE_DPAD_RIGHT, ax::KeyboardEvent::KeyCode::KEY_DPAD_RIGHT},
-    {KEYCODE_ENTER, ax::KeyboardEvent::KeyCode::KEY_ENTER},
-    {KEYCODE_PLAY, ax::KeyboardEvent::KeyCode::KEY_PLAY},
-    {KEYCODE_DPAD_CENTER, ax::KeyboardEvent::KeyCode::KEY_DPAD_CENTER},
-
+// Android KeyEvent codes -> the keys GLFW gives on desktop (D-pad = arrows; Back and Escape = Escape)
+static const std::unordered_map<int, ax::KeyboardEvent::KeyCode> g_keyCodeMap = {
+    {4, ax::KeyboardEvent::KeyCode::KEY_ESCAPE},
+    {82, ax::KeyboardEvent::KeyCode::KEY_MENU},
+    {19, ax::KeyboardEvent::KeyCode::KEY_UP_ARROW},
+    {20, ax::KeyboardEvent::KeyCode::KEY_DOWN_ARROW},
+    {21, ax::KeyboardEvent::KeyCode::KEY_LEFT_ARROW},
+    {22, ax::KeyboardEvent::KeyCode::KEY_RIGHT_ARROW},
+    {66, ax::KeyboardEvent::KeyCode::KEY_ENTER},
+    {126, ax::KeyboardEvent::KeyCode::KEY_PLAY},
+    {23, ax::KeyboardEvent::KeyCode::KEY_DPAD_CENTER},
+    {111, ax::KeyboardEvent::KeyCode::KEY_ESCAPE},
+    {62, ax::KeyboardEvent::KeyCode::KEY_SPACE},
+    {61, ax::KeyboardEvent::KeyCode::KEY_TAB},
+    {67, ax::KeyboardEvent::KeyCode::KEY_BACKSPACE},
+    {112, ax::KeyboardEvent::KeyCode::KEY_DELETE},
+    {124, ax::KeyboardEvent::KeyCode::KEY_INSERT},
+    {122, ax::KeyboardEvent::KeyCode::KEY_HOME},
+    {123, ax::KeyboardEvent::KeyCode::KEY_END},
+    {92, ax::KeyboardEvent::KeyCode::KEY_PG_UP},
+    {93, ax::KeyboardEvent::KeyCode::KEY_PG_DOWN},
+    {59, ax::KeyboardEvent::KeyCode::KEY_LEFT_SHIFT},
+    {60, ax::KeyboardEvent::KeyCode::KEY_RIGHT_SHIFT},
+    {113, ax::KeyboardEvent::KeyCode::KEY_LEFT_CTRL},
+    {114, ax::KeyboardEvent::KeyCode::KEY_RIGHT_CTRL},
+    {57, ax::KeyboardEvent::KeyCode::KEY_LEFT_ALT},
+    {58, ax::KeyboardEvent::KeyCode::KEY_RIGHT_ALT},
+    {117, ax::KeyboardEvent::KeyCode::KEY_HYPER},
+    {118, ax::KeyboardEvent::KeyCode::KEY_HYPER},
+    {115, ax::KeyboardEvent::KeyCode::KEY_CAPS_LOCK},
+    {68, ax::KeyboardEvent::KeyCode::KEY_GRAVE},
+    {69, ax::KeyboardEvent::KeyCode::KEY_MINUS},
+    {70, ax::KeyboardEvent::KeyCode::KEY_EQUAL},
+    {71, ax::KeyboardEvent::KeyCode::KEY_LEFT_BRACKET},
+    {72, ax::KeyboardEvent::KeyCode::KEY_RIGHT_BRACKET},
+    {73, ax::KeyboardEvent::KeyCode::KEY_BACK_SLASH},
+    {74, ax::KeyboardEvent::KeyCode::KEY_SEMICOLON},
+    {75, ax::KeyboardEvent::KeyCode::KEY_APOSTROPHE},
+    {76, ax::KeyboardEvent::KeyCode::KEY_SLASH},
+    {55, ax::KeyboardEvent::KeyCode::KEY_COMMA},
+    {56, ax::KeyboardEvent::KeyCode::KEY_PERIOD},
+    {160, ax::KeyboardEvent::KeyCode::KEY_KP_ENTER},
+    {29, ax::KeyboardEvent::KeyCode::KEY_A},
+    {30, ax::KeyboardEvent::KeyCode::KEY_B},
+    {31, ax::KeyboardEvent::KeyCode::KEY_C},
+    {32, ax::KeyboardEvent::KeyCode::KEY_D},
+    {33, ax::KeyboardEvent::KeyCode::KEY_E},
+    {34, ax::KeyboardEvent::KeyCode::KEY_F},
+    {35, ax::KeyboardEvent::KeyCode::KEY_G},
+    {36, ax::KeyboardEvent::KeyCode::KEY_H},
+    {37, ax::KeyboardEvent::KeyCode::KEY_I},
+    {38, ax::KeyboardEvent::KeyCode::KEY_J},
+    {39, ax::KeyboardEvent::KeyCode::KEY_K},
+    {40, ax::KeyboardEvent::KeyCode::KEY_L},
+    {41, ax::KeyboardEvent::KeyCode::KEY_M},
+    {42, ax::KeyboardEvent::KeyCode::KEY_N},
+    {43, ax::KeyboardEvent::KeyCode::KEY_O},
+    {44, ax::KeyboardEvent::KeyCode::KEY_P},
+    {45, ax::KeyboardEvent::KeyCode::KEY_Q},
+    {46, ax::KeyboardEvent::KeyCode::KEY_R},
+    {47, ax::KeyboardEvent::KeyCode::KEY_S},
+    {48, ax::KeyboardEvent::KeyCode::KEY_T},
+    {49, ax::KeyboardEvent::KeyCode::KEY_U},
+    {50, ax::KeyboardEvent::KeyCode::KEY_V},
+    {51, ax::KeyboardEvent::KeyCode::KEY_W},
+    {52, ax::KeyboardEvent::KeyCode::KEY_X},
+    {53, ax::KeyboardEvent::KeyCode::KEY_Y},
+    {54, ax::KeyboardEvent::KeyCode::KEY_Z},
+    {7, ax::KeyboardEvent::KeyCode::KEY_0},
+    {8, ax::KeyboardEvent::KeyCode::KEY_1},
+    {9, ax::KeyboardEvent::KeyCode::KEY_2},
+    {10, ax::KeyboardEvent::KeyCode::KEY_3},
+    {11, ax::KeyboardEvent::KeyCode::KEY_4},
+    {12, ax::KeyboardEvent::KeyCode::KEY_5},
+    {13, ax::KeyboardEvent::KeyCode::KEY_6},
+    {14, ax::KeyboardEvent::KeyCode::KEY_7},
+    {15, ax::KeyboardEvent::KeyCode::KEY_8},
+    {16, ax::KeyboardEvent::KeyCode::KEY_9},
+    {131, ax::KeyboardEvent::KeyCode::KEY_F1},
+    {132, ax::KeyboardEvent::KeyCode::KEY_F2},
+    {133, ax::KeyboardEvent::KeyCode::KEY_F3},
+    {134, ax::KeyboardEvent::KeyCode::KEY_F4},
+    {135, ax::KeyboardEvent::KeyCode::KEY_F5},
+    {136, ax::KeyboardEvent::KeyCode::KEY_F6},
+    {137, ax::KeyboardEvent::KeyCode::KEY_F7},
+    {138, ax::KeyboardEvent::KeyCode::KEY_F8},
+    {139, ax::KeyboardEvent::KeyCode::KEY_F9},
+    {140, ax::KeyboardEvent::KeyCode::KEY_F10},
+    {141, ax::KeyboardEvent::KeyCode::KEY_F11},
+    {142, ax::KeyboardEvent::KeyCode::KEY_F12},
 };
 
 struct TouchPoint
@@ -478,6 +557,20 @@ JNIEXPORT jboolean JNICALL Java_dev_axmol_lib_AxmolPlayer_nativeKeyEvent(JNIEnv*
     ax::InputSystem::getInstance()->handleKeyEvent(iterKeyCode->second,
                                                    isPressed ? InputPhase::KeyDown : InputPhase::KeyUp);
     return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_axmol_lib_AxmolPlayer_nativeIsGameKey(JNIEnv*, jclass, jint keyCode)
+{
+    return g_keyCodeMap.contains(keyCode) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_dev_axmol_lib_AxmolPlayer_nativeKeyPhase(JNIEnv*, jclass, jint keyCode, jint phase)
+{
+    auto it = g_keyCodeMap.find(keyCode);
+    if (it == g_keyCodeMap.end())
+        return;
+    ax::InputSystem::getInstance()->handleKeyEvent(
+        it->second, phase == 0 ? InputPhase::KeyUp : phase == 2 ? InputPhase::KeyRepeat : InputPhase::KeyDown);
 }
 
 JNIEXPORT void JNICALL Java_dev_axmol_lib_AxmolPlayer_nativeOnPause(JNIEnv*, jclass)

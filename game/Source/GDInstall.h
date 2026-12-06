@@ -14,6 +14,11 @@ std::string normalize(const std::string& folder);
 std::string find();
 // a native "choose folder" dialog; blocks until it closes. Empty: cancelled, or no dialog on this system
 std::string pickFolder();
+// Linux: real GD's save folder in Steam's Proton prefix (its downloaded songs and effects), with a trailing slash; empty
+// when there is none (and on the other platforms)
+std::string protonSaveFolder();
+// Linux: the folder of a GeometryDash.exe running under Wine / Proton, empty when none runs (and on the other platforms)
+std::string runningFolder();
 
 #ifdef __ANDROID__
 // Android has no install folder: the files are the installed app's assets, or those of an APK the player picks.

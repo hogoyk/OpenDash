@@ -12,6 +12,8 @@
 #elif defined(__EMSCRIPTEN__)
 #include <emscripten.h>
 #include <unordered_map>
+#else
+#include "GameToolbox/filepicker.h"
 #endif
 
 namespace jukebox
@@ -156,10 +158,16 @@ void pickFile(const std::string&, const std::vector<std::string>& patterns,
 
 #else
 
-void pickFile(const std::string&, const std::vector<std::string>&,
+void pickFile(const std::string& description, const std::vector<std::string>& patterns,
 			  std::function<void(std::optional<std::string>, std::optional<std::string>)> done)
 {
-	ax::Director::getInstance()->postTask([done] { done(std::string("File picking is not available on this platform"), std::nullopt); });
+	std::vector<std::string> exts;
+	for (const std::string& p : patterns) exts.push_back(p.rfind("*.", 0) == 0 ? p.substr(2) : p);
+	filepicker::openFiles("Select a song", description, exts, "*/*", false, [done](std::vector<std::string> paths, filepicker::Status status) {
+		if (status == filepicker::Status::Unavailable) done(std::string("No file dialog was found. Install zenity or kdialog."), std::nullopt);
+		else if (status == filepicker::Status::Picked && !paths.empty()) done(std::nullopt, paths[0]);
+		else done(std::nullopt, std::nullopt);
+	});
 }
 
 #endif

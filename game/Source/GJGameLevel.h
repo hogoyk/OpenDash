@@ -21,7 +21,6 @@ public:
 	int _difficultyDenominator = 0, _difficultyNumerator = 0;   // keys 8 / 9
 	int _gameVersion = 0, _coins = 0, _objects = 0;             // keys 13, 37, 45
 	int _editorTime = 0, _editorTimeTotal = 0;                  // keys 46, 47
-	int _musicID = 0;                                           // the official track in use
 	int _songID = 0, _officialSongID = 0;                       // keys 35, 12 (k45, k8)
 	int _safeDailyID = 0;   // +0x584 (online key 65): the daily / weekly / event id of a safe list's level
 	// +784 m_timestamp: the level's play length in ticks (online key 57; Dash 21940 - LevelTools::getLevel :121074).

@@ -91,8 +91,8 @@ GJGameLevel* GJGameLevel::createWithMinimumData(std::string levelName, std::stri
 	level->_levelID = levelID;
 	level->_levelName = std::move(levelName);
 	level->_levelCreator = std::move(levelCreator);
-	// a main level's official song is its id - 1 (LevelTools::getAudioFilename counts from 0)
-	level->_musicID = levelID - 1;
+	// a main level's official song is its id - 1 (LevelTools::getAudioFilename counts from 0); a new level's is 0
+	level->_officialSongID = levelID > 0 ? levelID - 1 : 0;
 	return level;
 }
 
@@ -118,7 +118,7 @@ std::string GJGameLevel::getAudioPath() const
 	// Jukebox (hooks/gj_game_level.cpp getAudioFileName): an official track's active NONG, when its file exists
 	auto& nongManager = jukebox::NongManager::get();
 	nongManager.m_currentlyPreparingNong = std::nullopt;
-	if (auto res = nongManager.getNongs(-_musicID - 1))
+	if (auto res = nongManager.getNongs(-_officialSongID - 1))
 	{
 		jukebox::Song* active = res.value()->active();
 		if (active->path() && jukebox::pathExists(active->path().value()))
@@ -127,13 +127,13 @@ std::string GJGameLevel::getAudioPath() const
 			return jukebox::pathToString(active->path().value());
 		}
 	}
-	return LevelTools::getAudioFilename(_musicID);
+	return LevelTools::getAudioFilename(_officialSongID);
 }
 
 void GJGameLevel::prefetchSong() const
 {
 	// (not getAudioPath: that also prepares Jukebox's NONG for the level about to play)
-	GameToolbox::webPrefetch(_songID > 0 ? fmt::format("songs/{}.ogg", _songID) : LevelTools::getAudioFilename(_musicID));
+	GameToolbox::webPrefetch(_songID > 0 ? fmt::format("songs/{}.ogg", _songID) : LevelTools::getAudioFilename(_officialSongID));
 	// and what playing reads mid-attempt (portal / coin particles, sounds, end screen), while the level page is open
 	GameToolbox::webPrefetchLevel();
 }

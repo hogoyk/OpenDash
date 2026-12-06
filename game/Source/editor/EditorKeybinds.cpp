@@ -460,9 +460,12 @@ bool EditorUI::editorAction(int a, bool down)
 			else
 			{
 				L.saveLevel();
-				const int n = exportLevels({L.getLevel()});
-				if (n > 0) showNotification("Level Exported.");
-				else if (n == 0) showNotification("Export Failed.");
+				retain();
+				exportLevels({L.getLevel()}, [this](int n) {
+					if (n > 0) showNotification("Level Exported.");
+					else if (n == 0) showNotification("Export Failed.");
+					release();
+				});
 			}
 		}
 		break;

@@ -1,6 +1,7 @@
 #pragma once
 // GD's LocalLevelManager on OpenDash's data (LevelTools.cpp): main level strings from GD's Resources/levels/<id>.txt, else Custom/mainLevels.json; created (editor) levels in
 // <writable>/CCLocalLevels.dat in GD's format (LLM_01 / LLM_02 / LLM_03) - OpenDash's folder only, never GD's file.
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -33,8 +34,8 @@ public:
 	// never written) that are not here yet (k126 key / name + string) are appended; returns how many. Windows only.
 	int importFromGD();
 	// importLevels 0x46ecf0: the .gdlvl files picked in the dialog become local levels in `folder`, the newest first; the
-	// count, -1 when the dialog was cancelled
-	int importLevels(int folder);
+	// count, -1 when the dialog was cancelled, given to done on the main thread (after the call returns, except on Windows)
+	void importLevels(int folder, std::function<void(int)> done);
 	// the loop of importLevels and of AutoBackupPopup's restore 0xcb880
 	int importLevelFiles(const std::vector<std::string>& files, int folder);
 

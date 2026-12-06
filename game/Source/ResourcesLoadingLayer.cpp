@@ -155,10 +155,14 @@ void ResourcesLoadingLayer::askForInstall()
 	};
 	_eventDispatcher->addEventListenerWithSceneGraphPriority(click, this);
 
-#if (AX_TARGET_PLATFORM == AX_PLATFORM_WIN32)
+#if (AX_TARGET_PLATFORM == AX_PLATFORM_WIN32) || (AX_TARGET_PLATFORM == AX_PLATFORM_LINUX)
 	// a Geometry Dash that is running gives its folder away too
 	schedule([this](float) {
+#if (AX_TARGET_PLATFORM == AX_PLATFORM_WIN32)
 		const std::string folder = GDInstall::normalize(runningGDFolder());
+#else
+		const std::string folder = GDInstall::normalize(GDInstall::runningFolder());
+#endif
 		if (!folder.empty()) useInstall(folder);
 	}, 0.6f, "od_wait_for_gd");
 #endif

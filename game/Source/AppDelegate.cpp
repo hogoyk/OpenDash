@@ -19,6 +19,8 @@ namespace ax { extern bool g_axFastMenu; extern bool g_axSmoothFix; extern bool 
 #include "ResourcesLoadingLayer.h"
 #include "GDMenu.h"
 #include "GameToolbox/log.h"
+#include "GameToolbox/keyboard.h"
+#include "GameToolbox/filepicker.h"
 #include "OdPool.h"
 #include <cstdlib>
 #include <fmt/format.h>
@@ -255,6 +257,9 @@ bool AppDelegate::applicationDidFinishLaunching()
 		if (!gm->getGameVariable("0025") || gm->_resolutionKey >= 1)
 			applyWindowSettings();
 	}
+
+	GameToolbox::startModifierTracking();
+	filepicker::init();
 
 	// F11 toggles fullscreen anywhere (flips gv 0025 like the Video Options "Fullscreen" toggle)
 	auto f11 = EventListenerKeyboard::create();

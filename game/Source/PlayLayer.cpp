@@ -3102,7 +3102,7 @@ void PlayLayer::finishInit()
 	}
 	// setupHasCompleted :106269 (PC 0x3a6bec): metering for a custom song or audio track >= 20, else the AudioEffectsLayer
 	// timetable of the track. FMOD meter state starts at 0.1 / 0 here only.
-	_useMetering = getLevel()->_songID != 0 || getLevel()->_musicID >= 20;
+	_useMetering = getLevel()->_songID != 0 || getLevel()->_officialSongID >= 20;
 	_meterOut = 0.1f; _meterPeak = 0.f; _meterCount = 0; _meterAcc = 0.f;
 	if (!_useMetering) loadAudioEffectsTimeline();
 	else if (const std::string song = getLevel()->getAudioPath(); !song.empty())
@@ -5451,7 +5451,7 @@ void PlayLayer::loadAudioEffectsTimeline()
 	if (raw.empty()) return;
 	nlohmann::json j = nlohmann::json::parse(raw, nullptr, false);
 	if (j.is_discarded()) return;
-	std::string key = std::to_string(getLevel()->_musicID);
+	std::string key = std::to_string(getLevel()->_officialSongID);
 	if (!j.contains(key)) return;
 	std::string table = j[key].get<std::string>();
 	// "t~v~t~v~..." — alternating song-time / beat-value floats.
@@ -11322,7 +11322,7 @@ void PlayLayer::resetLevel()
 	if (_songAudioID != -1) AudioEngine::setPitch(_songAudioID, 1.f);
 	if (_songAudioPath != getLevel()->getAudioPath())
 	{
-		_useMetering = getLevel()->_songID != 0 || getLevel()->_musicID >= 20;
+		_useMetering = getLevel()->_songID != 0 || getLevel()->_officialSongID >= 20;
 		_audioEnvBuilt = false;
 	}
 	// only outside practice or with Practice Music Sync is the song paused (2.2081 :403823-403850); in a platformer
@@ -11874,7 +11874,7 @@ void PlayLayer::songTrigger(EffectGameObject* t)
 	_musicRunning = _songAudioID != -1;
 	// the song changed: the metering envelope belongs to the old file
 	_audioEnvBuilt = false;
-	_useMetering = songID != 0 || (getLevel() && getLevel()->_musicID >= 20);
+	_useMetering = songID != 0 || (getLevel() && getLevel()->_officialSongID >= 20);
 }
 
 // GJBaseGameLayer::activateSongEditTrigger (0x241940): applySFXEditTrigger on the music channel key 432

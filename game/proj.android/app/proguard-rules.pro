@@ -26,3 +26,4 @@
 
 # called from native code only
 -keep public class org.axmol.cpp.GDAssets { public *; }
+-keep public class org.axmol.cpp.ODFiles { public *; native <methods>; }

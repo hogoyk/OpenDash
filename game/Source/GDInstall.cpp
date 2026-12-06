@@ -2,10 +2,12 @@
 
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <vector>
 
@@ -201,12 +203,96 @@ std::string GDInstall::pickFolder()
 #endif
 }
 
+std::string GDInstall::protonSaveFolder()
+{
+#ifdef _WIN32
+	return {};
+#else
+	for (const fs::path& root : steamRoots())
+		for (const fs::path& library : steamLibraries(root))
+		{
+			const fs::path dir = library / "steamapps/compatdata/322170/pfx/drive_c/users/steamuser/AppData/Local/GeometryDash";
+			std::error_code ec;
+			if (fs::is_directory(dir, ec)) return toUtf8(dir) + "/";
+		}
+	return {};
+#endif
+}
+
+std::string GDInstall::runningFolder()
+{
+#ifdef _WIN32
+	return {};
+#else
+	// a Wine process's command line holds the Windows path of its .exe ("Z:\\...\\GeometryDash.exe", or another drive
+	// that the prefix's dosdevices maps); its working folder is usually the game's folder too
+	std::error_code ec;
+	for (const auto& entry : fs::directory_iterator("/proc", ec))
+	{
+		const std::string pid = entry.path().filename().string();
+		if (pid.empty() || pid.find_first_not_of("0123456789") != std::string::npos) continue;
+		std::ifstream in(entry.path() / "cmdline", std::ios::binary);
+		std::string cmdline((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		std::string exe;
+		for (size_t at = 0; at < cmdline.size();)
+		{
+			size_t end = cmdline.find('\0', at);
+			if (end == std::string::npos) end = cmdline.size();
+			const std::string arg = cmdline.substr(at, end - at);
+			const size_t slash = arg.find_last_of("\\/");
+			std::string name = arg.substr(slash == std::string::npos ? 0 : slash + 1);
+			for (char& c : name) c = (char)std::tolower((unsigned char)c);
+			if (name == "geometrydash.exe")
+			{
+				exe = arg;
+				break;
+			}
+			at = end + 1;
+		}
+		if (exe.empty()) continue;
+		std::error_code e2;
+		const fs::path cwd = fs::read_symlink(entry.path() / "cwd", e2);
+		if (!e2 && isInstall(toUtf8(cwd))) return toUtf8(cwd);
+		if (exe.size() < 3 || exe[1] != ':') continue;
+		std::string rest = exe.substr(2);
+		for (char& c : rest)
+			if (c == '\\') c = '/';
+		const fs::path folder = fs::path(rest).parent_path();
+		if (std::tolower((unsigned char)exe[0]) == 'z' && isInstall(folder.string())) return folder.string();
+		// another drive: <prefix>/dosdevices/<drive>: (WINEPREFIX, or Proton's STEAM_COMPAT_DATA_PATH/pfx)
+		std::ifstream envIn(entry.path() / "environ", std::ios::binary);
+		std::string env((std::istreambuf_iterator<char>(envIn)), std::istreambuf_iterator<char>());
+		auto var = [&](const std::string& key) {
+			const std::string k = key + "=";
+			for (size_t at = 0; at < env.size();)
+			{
+				size_t end = env.find('\0', at);
+				if (end == std::string::npos) end = env.size();
+				if (env.compare(at, k.size(), k) == 0) return env.substr(at + k.size(), end - at - k.size());
+				at = end + 1;
+			}
+			return std::string();
+		};
+		std::string prefix = var("WINEPREFIX");
+		if (prefix.empty() && !var("STEAM_COMPAT_DATA_PATH").empty()) prefix = var("STEAM_COMPAT_DATA_PATH") + "/pfx";
+		if (prefix.empty())
+			if (const char* home = std::getenv("HOME")) prefix = std::string(home) + "/.wine";
+		const std::string drive(1, (char)std::tolower((unsigned char)exe[0]));
+		const fs::path mapped = fs::path(prefix) / "dosdevices" / (drive + ":") / fs::path(rest).relative_path().parent_path();
+		if (isInstall(mapped.string())) return mapped.string();
+	}
+	return {};
+#endif
+}
+
 #else
 
 bool GDInstall::isInstall(const std::string&) { return false; }
 std::string GDInstall::normalize(const std::string&) { return {}; }
 std::string GDInstall::find() { return {}; }
 std::string GDInstall::pickFolder() { return {}; }
+std::string GDInstall::protonSaveFolder() { return {}; }
+std::string GDInstall::runningFolder() { return {}; }
 
 #endif
 

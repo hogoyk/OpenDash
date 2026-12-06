@@ -352,7 +352,10 @@ void EditorPauseLayer::onExport()
 {
 	if (_saved) return;
 	_editorLayer->saveLevel();
-	const int result = exportLevels({_editorLayer->getLevel()});
-	if (result >= 1) AlertLayer::create("Exported", "Level exported!", "OK", 300.f, nullptr)->show();
-	else if (result == 0) AlertLayer::create("Error", "Failed to export level.", "OK", 300.f, nullptr)->show();
+	retain();
+	exportLevels({_editorLayer->getLevel()}, [this](int result) {
+		if (result >= 1) AlertLayer::create("Exported", "Level exported!", "OK", 300.f, nullptr)->show();
+		else if (result == 0) AlertLayer::create("Error", "Failed to export level.", "OK", 300.f, nullptr)->show();
+		release();
+	});
 }

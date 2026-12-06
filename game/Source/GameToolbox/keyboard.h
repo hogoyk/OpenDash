@@ -23,6 +23,8 @@ namespace GameToolbox
 	// ---- keybinds (GJKeybindManager) ----
 	// the Windows virtual-key code GD binds for an axmol key (US layout codes); 0 when GD has no bind for it
 	int vkForKeyCode(ax::EventKeyboard::KeyCode code);
-	// Ctrl / Alt / Shift held right now (Windows; always false elsewhere)
+	// Ctrl / Alt / Shift held right now (Windows: the async key state; elsewhere the key events startModifierTracking saw)
 	void modifiersDown(bool& ctrl, bool& alt, bool& shift);
+	// listens for Ctrl / Alt / Shift presses (not Windows); once the Director has its event dispatcher
+	void startModifierTracking();
 }

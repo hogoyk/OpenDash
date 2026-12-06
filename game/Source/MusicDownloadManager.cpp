@@ -13,6 +13,7 @@
 #include "axmol/network/HttpResponse.h"
 #include "axmol/platform/FileUtils.h"
 #include "GameManager.h"
+#include "GDInstall.h"
 #include "GameToolbox/conv.h"
 #include "GameToolbox/gdsave.h"
 #include "GameToolbox/network.h"
@@ -255,6 +256,20 @@ void MusicDownloadManager::storeSongInfo(const SongInfo& info)
 	saveSongInfosSoon();
 }
 
+// real GD's save folder, read only (its downloaded songs and effects): next to OpenDash's on Windows, in Steam's Proton
+// prefix on Linux
+static std::string gdSaveFolder()
+{
+#if defined(_WIN32)
+	return ax::FileUtils::getInstance()->getWritablePath() + "../GeometryDash/";
+#elif defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+	return {};
+#else
+	static const std::string folder = GDInstall::protonSaveFolder();
+	return folder;
+#endif
+}
+
 static std::string songInfoPath()
 {
 	return ax::FileUtils::getInstance()->getWritablePath() + "SongInfo.json";
@@ -443,11 +458,12 @@ std::string MusicDownloadManager::existingSongPath(int songID) const
 	const std::string bundled = fmt::format("songs/{}.ogg", songID);
 	if (isLibrarySong(songID) && fu->isFileExist(bundled))
 		return fu->fullPathForFilename(bundled);
-#ifdef _WIN32
-	std::string gd = fmt::format("{}../GeometryDash/{}{}", fu->getWritablePath(), songID, isLibrarySong(songID) ? ".ogg" : ".mp3");
-	if (fu->isFileExist(gd))
-		return gd;
-#endif
+	if (const std::string gdSave = gdSaveFolder(); !gdSave.empty())
+	{
+		std::string gd = fmt::format("{}{}{}", gdSave, songID, isLibrarySong(songID) ? ".ogg" : ".mp3");
+		if (fu->isFileExist(gd))
+			return gd;
+	}
 	return "";
 }
 
@@ -468,16 +484,17 @@ std::string MusicDownloadManager::existingSFXPath(int sfxID) const
 	const std::string bundled = fmt::format("sfx/s{}.ogg", sfxID);   // the shipped library
 	if (fu->isFileExist(bundled))
 		return fu->fullPathForFilename(bundled);
-#ifdef _WIN32
-	// real GD's own copy of the library, read-only
-	const std::string gd = fmt::format("{}../GeometryDash/Resources/sfx/s{}.ogg", fu->getWritablePath(), sfxID);
-	if (fu->isFileExist(gd))
-		return gd;
-	// ...and the ones real GD downloaded on demand, in its save folder root
-	const std::string gdDl = fmt::format("{}../GeometryDash/s{}.ogg", fu->getWritablePath(), sfxID);
-	if (fu->isFileExist(gdDl))
-		return gdDl;
-#endif
+	if (const std::string gdSave = gdSaveFolder(); !gdSave.empty())
+	{
+		// real GD's own copy of the library, read-only
+		const std::string gd = fmt::format("{}Resources/sfx/s{}.ogg", gdSave, sfxID);
+		if (fu->isFileExist(gd))
+			return gd;
+		// ...and the ones real GD downloaded on demand, in its save folder root
+		const std::string gdDl = fmt::format("{}s{}.ogg", gdSave, sfxID);
+		if (fu->isFileExist(gdDl))
+			return gdDl;
+	}
 	return "";
 }
 

@@ -219,6 +219,14 @@
           if (Module.odText) Module.odText.key(e);
         }, true);
       });
+      // Ctrl / Cmd + a letter or digit belongs to the game (Ctrl+R Full Reset, the editor's shortcuts), not to the browser's
+      // reload / save page / bookmark; the developer tools (Ctrl+Shift+I / J / C) stay. The game still gets the key.
+      window.addEventListener('keydown', function(e) {
+        if (!(e.ctrlKey || e.metaKey) || (e.target && e.target.id === 'od_text_proxy')) return;
+        if (!/^(Key[A-Z]|Digit[0-9])$/.test(e.code)) return;
+        if (e.shiftKey && /^Key[IJC]$/.test(e.code)) return;
+        e.preventDefault();
+      });
     </script>
     <script type="text/javascript">
       Module.preRun.push(function() {

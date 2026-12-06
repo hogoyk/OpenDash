@@ -2,21 +2,13 @@
 #include "LocalLevelExport.h"
 
 #include <cctype>
-#include <cstdio>
-#include <cstring>
+#include <string>
 
+#include "AlertLayer.h"
 #include "GJGameLevel.h"
+#include "GameToolbox/filepicker.h"
 #include "GameToolbox/gdsave.h"
 #include "fmt/format.h"
-
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#include <commdlg.h>
-#include <shlobj.h>
-#pragma comment(lib, "comdlg32.lib")
-#endif
 
 // FUN_14046e340: "level" when empty; \ and the characters of mask 0xd400840400000000 (" * / : < > ?) and | become _; the upper
 // case form's trailing spaces are checked against the reserved DOS names (CON PRN AUX NUL COMn LPTn): those get "_" in front
@@ -37,82 +29,12 @@ std::string safeLevelFileName(const std::string& name)
 	return s + ".gdlvl";
 }
 
-bool pickSaveFile(const char* title, const char* filter, const char* ext, std::string& inOut)
+void showNoFileDialog()
 {
-#ifdef _WIN32
-	char path[MAX_PATH]{};
-	strncpy_s(path, inOut.c_str(), _TRUNCATE);
-	std::string f = filter;
-	f.push_back('\0');
-	f += fmt::format("*.{}", ext);
-	f.push_back('\0');
-	OPENFILENAMEA ofn{};
-	ofn.lStructSize = sizeof(ofn);
-	ofn.lpstrFilter = f.c_str();
-	ofn.lpstrFile = path;
-	ofn.nMaxFile = MAX_PATH;
-	ofn.lpstrTitle = title;
-	ofn.lpstrDefExt = ext;
-	ofn.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
-	if (!GetSaveFileNameA(&ofn)) return false;
-	inOut = path;
-	return true;
-#else
-	return false;
-#endif
+	AlertLayer::create("Error", "No file dialog was found.\nInstall <cy>zenity</c> or <cy>kdialog</c>.", "OK", 300.f, nullptr)->show();
 }
 
-bool pickOpenFiles(const char* title, const char* filter, const char* ext, std::vector<std::string>& out)
-{
-#ifdef _WIN32
-	std::string buf(0x10000, '\0');
-	std::string f = filter;
-	f.push_back('\0');
-	f += fmt::format("*.{}", ext);
-	f.push_back('\0');
-	OPENFILENAMEA ofn{};
-	ofn.lStructSize = sizeof(ofn);
-	ofn.lpstrFilter = f.c_str();
-	ofn.lpstrFile = buf.data();
-	ofn.nMaxFile = 0x10000;
-	ofn.lpstrTitle = title;
-	ofn.Flags = 0x81208;
-	if (!GetOpenFileNameA(&ofn)) return false;
-	// one file: the path. Several: the folder, then each name, separated by NUL
-	const char* p = buf.c_str();
-	const std::string first = p;
-	p += first.size() + 1;
-	if (!*p)
-	{
-		out.push_back(first);
-		return true;
-	}
-	for (; *p; p += std::strlen(p) + 1) out.push_back(first + "\\" + p);
-	return true;
-#else
-	return false;
-#endif
-}
-
-bool pickFolder(const char* title, std::string& out)
-{
-#ifdef _WIN32
-	char path[MAX_PATH]{};
-	BROWSEINFOA bi{};
-	bi.lpszTitle = title;
-	bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
-	PIDLIST_ABSOLUTE id = SHBrowseForFolderA(&bi);
-	if (!id) return false;
-	const bool ok = SHGetPathFromIDListA(id, path) != 0;
-	CoTaskMemFree(id);
-	if (ok) out = path;
-	return ok;
-#else
-	return false;
-#endif
-}
-
-int exportLevels(const std::vector<GJGameLevel*>& levels)
+void exportLevels(const std::vector<GJGameLevel*>& levels, std::function<void(int)> done)
 {
 	// the 88 keys of 0x8fe090 removed from each level's dict
 	static const char* const kStrip[] = {"k1", "k5", "k6", "k60", "k15", "k16", "k98", "k99", "k41", "k42", "k47", "k67", "k14", "k65", "k61",
@@ -121,17 +43,12 @@ int exportLevels(const std::vector<GJGameLevel*>& levels)
 		"k116", "k118", "k122", "k120", "k111", "k123", "k124", "k128", "k130", "k132", "k131", "k129", "k109", "k110", "k133", "k134", "k135",
 		"k136", "k137", "k138", "k139", "k142", "k143", "k145", "k146", "k140", "k141", "k151", "k152", "k69", "k93", "k73", "k112", "k126",
 		"k127"};
-	if (levels.empty()) return 0;
-	const bool single = levels.size() == 1;
-	std::string file, folder;
-	if (single)
+	if (levels.empty())
 	{
-		file = safeLevelFileName(levels[0]->_levelName);
-		if (!pickSaveFile("Export Level", "GD Level Files (*.gdlvl)", "gdlvl", file)) return -1;
+		done(0);
+		return;
 	}
-	else if (!pickFolder("Select Export Folder", folder))
-		return -1;
-	int written = 0;
+	std::vector<filepicker::File> files;
 	for (size_t i = 0; i < levels.size(); i++)
 	{
 		GameToolbox::DSWriter w;
@@ -139,26 +56,19 @@ int exportLevels(const std::vector<GJGameLevel*>& levels)
 		for (const char* key : kStrip) w.removeKey(key);
 		std::string out;
 		if (!GameToolbox::gdCompress(w.saveRootSubDictToString(), out)) continue;
-		std::string path = file;
-		if (!single)
-		{
-			const std::string name = levels[i]->_levelName.empty() ? fmt::format("level_{}", i) : levels[i]->_levelName;
-			const std::string base = folder + "/" + safeLevelFileName(name);
-			path = base;
-			for (int n = 2;; n++)
-			{
-				FILE* f = fopen(path.c_str(), "r");
-				if (!f) break;
-				fclose(f);
-				path = fmt::format("{}_{}.gdlvl", base, n);
-			}
-		}
-		if (FILE* f = fopen(path.c_str(), "wb"))
-		{
-			fwrite(out.data(), 1, out.size(), f);
-			fclose(f);
-			written++;
-		}
+		const std::string name = levels.size() == 1 || !levels[i]->_levelName.empty() ? levels[i]->_levelName : fmt::format("level_{}", i);
+		files.push_back({ safeLevelFileName(name), std::move(out) });
 	}
-	return written;
+	auto finish = [done](int n) {
+		if (n == -2) showNoFileDialog();
+		done(n);
+	};
+	if (files.empty()) done(0);
+	else if (levels.size() == 1)
+	{
+		const std::string name = files[0].name;
+		filepicker::saveFile("Export Level", "GD Level Files (*.gdlvl)", "gdlvl", name, std::move(files[0].data), finish);
+	}
+	else
+		filepicker::saveFilesToFolder("Select Export Folder", std::move(files), finish);
 }

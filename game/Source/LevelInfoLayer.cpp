@@ -789,7 +789,6 @@ void LevelInfoLayer::playLevel()
 	_isPlaying = true;
 	AudioEngine::stopAll();
 	GameToolbox::playEffect("playSound_01.ogg", 1.0f);
-	_level->_musicID = _level->_officialSongID;
 
 	Color32 ringAB{0, 46, 115}, ringC{0, 87, 218}, progress{100, 255, 0};
 	if (_level->_dailyNumber > 100000)
