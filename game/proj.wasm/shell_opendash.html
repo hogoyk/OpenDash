@@ -236,12 +236,13 @@
         // present); ?gpu=webgpu asks for WebGPU, and no navigator.gpu / no adapter still falls back to WebGL 2.
         try {
           var want = new URLSearchParams(location.search).get('gpu') === 'webgpu';
-          // (for the Graphics info panel - VideoOptionsLayer: why WebGL was used, and the adapter's name)
+          Module.odWebGPUWanted = want;   // (MenuLayer's warning)
+          // (for the Graphics info panel - VideoOptionsLayer - and MenuLayer's warning: why WebGL was used, the adapter's name)
           Module.odWebGPUWhy = !want ? 'off (WebGL is the default; ?gpu=webgpu)' : !navigator.gpu ? 'not supported by this browser' : '';
           if (want && navigator.gpu) {
             addRunDependency('webgpu_device');
             navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).then(function(adapter) {
-              if (!adapter) { Module.odWebGPUWhy = 'no adapter (GPU blocklisted / disabled)'; return null; }
+              if (!adapter) { Module.odWebGPUWhy = 'no GPU adapter, blocklisted or disabled'; return null; }
               var ai = adapter.info || {};
               Module.odGpuAdapter = [ai.vendor, ai.architecture, ai.device, ai.description].filter(function(x) { return x; }).join(' ');
               var lim = {};
@@ -268,15 +269,13 @@
           var e = new URLSearchParams(location.search).get('env');
           if (e) e.split(',').forEach(function(kv) { var i = kv.indexOf('='); if (i > 0) ENV[kv.slice(0, i)] = kv.slice(i + 1); });
         } catch (err) {}
-        // test switch: ?glattr=desynchronized:true,... - extra WebGL context attributes (Emscripten's GLFW passes only its own)
+        // extra WebGL context attributes; desynchronized (low-latency canvas): Windows Chrome otherwise missed refreshes. ?glattr= overrides
         try {
+          var extra = { desynchronized: true };
           var ga = new URLSearchParams(location.search).get('glattr');
-          if (ga) {
-            var extra = {};
-            ga.split(',').forEach(function(kv) { var i = kv.indexOf(':'); if (i > 0) { var v = kv.slice(i + 1); extra[kv.slice(0, i)] = v === 'true' ? true : v === 'false' ? false : v; } });
-            var gc = HTMLCanvasElement.prototype.getContext;
-            HTMLCanvasElement.prototype.getContext = function(t, a) { if (t === 'webgl2' || t === 'webgl') a = Object.assign({}, a || {}, extra); return gc.call(this, t, a); };
-          }
+          if (ga) ga.split(',').forEach(function(kv) { var i = kv.indexOf(':'); if (i > 0) { var v = kv.slice(i + 1); extra[kv.slice(0, i)] = v === 'true' ? true : v === 'false' ? false : v; } });
+          var gc = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function(t, a) { if (t === 'webgl2' || t === 'webgl') a = Object.assign({}, a || {}, extra); return gc.call(this, t, a); };
         } catch (err) {}
         // benchmarks (tools/web_bench.py): ?bench=<id>,<id>... fetches bench/<id>-solution.txt and bench/<id>-raw.txt (if the
         // server has it) into /bench before the game starts - the replay harness reads them (OPENDASH_REPLAY_DIR=/bench)

@@ -3375,7 +3375,8 @@ void PlayLayer::stepStartDelay(float dt)
 	}
 	if (_startDelayElapsed < 1.f) return;
 	// (the song is still loading - see init; never more than 15 s)
-	if (_songLoaded && !*_songLoaded && _songLoadWait < 15.f)
+	_waitingForSong = _songLoaded && !*_songLoaded && _songLoadWait < 15.f;
+	if (_waitingForSong)
 	{
 		_songLoadWait += dt;
 		return;
@@ -4348,8 +4349,9 @@ void PlayLayer::updateFrame(float dt)
 	// updateEffects gets the modified delta of the warped frame delta (quantised by warp/240 below 1: modDt * warp)
 	_effectFrameDt = modDt * _frameWarp;
 	_effectsDt = _gameStarted ? _effectFrameDt : dt * _frameWarp;
-	if (!_gameStarted) _preStartFxTime += _effectsDt;
-	if (!_useMetering)
+	// (the song-load wait is not GD's start delay: the beat clock and the pre-start effects time stop there)
+	if (!_gameStarted && !_waitingForSong) _preStartFxTime += _effectsDt;
+	if (!_useMetering && !_waitingForSong)
 		audioStep(_gameStarted ? modDt * _frameWarp : dt);
 
 	// GD runs physics on a fixed ~240 Hz substep: the substep COUNT scales with the frame time (4 at >= 60 fps, more below)

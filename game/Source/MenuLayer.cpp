@@ -15,6 +15,10 @@
 #include "MenuGameLayer.h"
 #include "CreatorLayer.h"
 #include "AlertLayer.h"
+#include "axmol/rhi/DriverContext.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #include "axmol/audio/AudioEngine.h"
 #include "MenuItemSpriteExtra.h"
 
@@ -269,6 +273,27 @@ namespace
 		return nullptr;
 	}
 
+	// ?gpu=webgpu but the browser gave no WebGPU: say so once per visit
+	void webGPUWarning()
+	{
+		static bool s_shown = false;
+		if (s_shown || ax::rhi::DriverContext::isWebGPU()) return;
+		char buf[256] = {0};
+		const int wanted = EM_ASM_INT({
+			var why = Module.odWebGPUWhy || "";
+			stringToUTF8(why, $0, $1);
+			return Module.odWebGPUWanted ? (/Linux/.test(navigator.userAgent) && /Chrome/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? 2 : 1) : 0;
+		}, buf, (int)sizeof(buf));
+		if (!wanted) return;
+		s_shown = true;
+		std::string text = fmt::format("This browser did not provide WebGPU (<cy>{}</c>), so the game uses <cg>WebGL</c>.", buf[0] ? buf : "unknown");
+		if (wanted == 2)
+			text += "\nOn Linux Chrome, turn on <cy>chrome://flags/#enable-unsafe-webgpu</c> and <cy>#enable-vulkan</c>, then restart the browser.";
+		Director::getInstance()->getScheduler()->schedule([text](float) {
+			if (runningMenu()) AlertLayer::create("WebGPU is disabled", text, "OK", 400.f, nullptr)->show();
+		}, Director::getInstance(), 0.f, 0, 0.5f, false, "od_webgpu_warning");
+	}
+
 	void webRelease(MenuLayer* menu)
 	{
 		if (!s_releases.empty()) addRelease(menu);
@@ -312,6 +337,7 @@ bool MenuLayer::init()
 	jukebox::onMenuLayerInit(this);
 #ifdef __EMSCRIPTEN__
 	webRelease(this);
+	webGPUWarning();
 #endif
 	return true;
 }

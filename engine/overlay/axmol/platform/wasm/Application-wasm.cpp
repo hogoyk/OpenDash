@@ -50,10 +50,16 @@ extern void _axmolPerformFrameBoundaryTasks();
 
 extern void axmol_wasm_app_exit();
 
+namespace ax
+{
+static void onPageHidden(bool hidden);
+}
+
 extern "C" {
 //
 EMSCRIPTEN_KEEPALIVE void axmol_hdoc_visibilitychange(bool hidden)
 {
+    ax::onPageHidden(hidden);
     ax::CustomEvent event(hidden ? EVENT_COME_TO_BACKGROUND : EVENT_COME_TO_FOREGROUND);
     ax::Director::getInstance()->getEventDispatcher()->dispatchEvent(&event, true);
 }
@@ -106,15 +112,32 @@ static int64_t FPS_CONTROL_THRESHOLD     = static_cast<int64_t>(1.0f / 1200.0f *
 static Director* __director;
 
 static int s_targetFPS        = 0;    // 0 = follow browser refresh rate
-// OpenDash: every target runs on requestAnimationFrame ("Unlock FPS" only lifts the 60 cap, up to one frame per refresh);
-// a browser shows at most one frame per refresh, and off-refresh frames made the 240 Hz physics steps repeat / double.
+// OpenDash: requestAnimationFrame by default ("Unlock FPS" lifts the 60 cap up to one frame per refresh)
 static bool s_unlocked     = false;
 static bool s_loopRunning  = false;
+// OpenDash: "?uncapped" (or OPENDASH_WEB_UNCAPPED=1) + Unlock FPS, no V-sync: the loop runs on tasks, up to the FPS target
+static bool s_uncappedSwitch = false;
+static bool s_pageHidden     = false;
+static bool s_immediate      = false;  // the loop runs on tasks
+static bool wantImmediate()
+{
+    return s_uncappedSwitch && s_unlocked && !s_pageHidden && !Application::getContextAttrs().vsync;
+}
 static void applyLoopTiming()
 {
     if (!s_loopRunning)
         return;
-    emscripten_set_main_loop_timing(EM_TIMING_RAF, 1);
+    s_immediate = wantImmediate();
+    if (s_immediate)
+        emscripten_set_main_loop_timing(EM_TIMING_SETIMMEDIATE, 0);
+    else
+        emscripten_set_main_loop_timing(EM_TIMING_RAF, 1);
+}
+// a hidden page goes back to requestAnimationFrame, which the browser pauses
+static void onPageHidden(bool hidden)
+{
+    s_pageHidden = hidden;
+    applyLoopTiming();
 }
 static double s_lastFrameTime = 0.0;  // ms
 static double s_accumulator   = 0.0;  // ms
@@ -129,6 +152,7 @@ static bool renderFrame(double sinceMs);
 // the callback); performance.now() jitters by 0.1-2 ms, which skipped capped frames and made the 240 Hz steps stutter.
 static double frameNowMs()
 {
+    if (!s_immediate)
     {
         const double t = EM_ASM_DOUBLE({
             var t = document.timeline ? document.timeline.currentTime : null;
@@ -142,6 +166,8 @@ static double frameNowMs()
 
 static void updateFrame()
 {
+    if (wantImmediate() != s_immediate)  // (Vertical Sync switched in the options)
+        applyLoopTiming();
     double now = frameNowMs();  // current time in ms
     _axmolPerformFrameBoundaryTasks();  // Perform any pending frame boundary tasks before processing the next frame.
 
@@ -168,6 +194,19 @@ static void updateFrame()
         return;
     }
 
+    // on tasks ("?uncapped"): a frame once the FPS target's interval has passed, by the clock
+    if (s_immediate)
+    {
+        const double targetInterval = s_targetFPS > 0 ? 1000.0 / s_targetFPS : 0.0;
+        s_accumulator += delta;
+        if (s_accumulator >= targetInterval && renderFrame(s_sinceRender))
+        {
+            s_sinceRender = 0.0;
+            s_accumulator = targetInterval > 0.0 ? std::min(s_accumulator - targetInterval, targetInterval) : 0.0;
+        }
+        return;
+    }
+
     // If targetFPS is 0, follow browser refresh rate directly. OpenDash: so does vertical sync (Video Options 0030), as in
     // GD's CCApplication::run (PC libcocos2d 0x75e30): the swap paces the loop and the frame-rate target is ignored.
     if (s_targetFPS <= 0 || Application::getContextAttrs().vsync)
@@ -179,9 +218,18 @@ static void updateFrame()
     double targetInterval = 1000.0 / s_targetFPS;
 
     // requestAnimationFrame, capped at a target (GD's default 60; a target at or above the refresh rate renders every
-    // refresh). The refresh interval: a running estimate that ignores missed refreshes.
-    if (s_refreshMs <= 0.0 || (delta > 0.5 * s_refreshMs && delta < 1.5 * s_refreshMs))
-        s_refreshMs = s_refreshMs <= 0.0 ? delta : s_refreshMs + 0.05 * (delta - s_refreshMs);
+    // refresh). The refresh interval: a running estimate; a sample under half of it, or 16 longer ones in a row, reset it.
+    static int s_longRun = 0;
+    if (s_refreshMs <= 0.0 || delta < 0.5 * s_refreshMs || (delta >= 1.5 * s_refreshMs && ++s_longRun >= 16))
+    {
+        s_refreshMs = delta;
+        s_longRun   = 0;
+    }
+    else if (delta < 1.5 * s_refreshMs)
+    {
+        s_refreshMs += 0.05 * (delta - s_refreshMs);
+        s_longRun = 0;
+    }
     const int refreshes = std::max(1, (int)std::lround(delta / s_refreshMs));
     // a refresh rate that is (within 5%) a whole multiple of the target: exactly every k-th refresh (60 fps on 60 / 120 /
     // 240 Hz). The accumulator alone dropped a frame every few seconds when the display ran a hair faster than k x target.
@@ -306,6 +354,10 @@ int Application::run()
     emscripten_set_main_loop(updateFrame, s_targetFPS, false);
 #    else
     emscripten_set_main_loop(updateFrame, -1, false);
+    s_uncappedSwitch = EM_ASM_INT({
+        var q = new URLSearchParams(location.search);
+        return (q.has("uncapped") && q.get("uncapped") !== "0") || (typeof ENV !== "undefined" && ENV["OPENDASH_WEB_UNCAPPED"] === "1") ? 1 : 0;
+    }) != 0;
     s_loopRunning = true;
     applyLoopTiming();
 #    endif

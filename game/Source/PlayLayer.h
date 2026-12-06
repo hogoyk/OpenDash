@@ -809,6 +809,7 @@ public:
 	float _startDelayElapsed = 0.f;
 	std::shared_ptr<bool> _songLoaded;   // the level song's preload finished (null: not waited for)
 	float _songLoadWait = 0.f;
+	bool _waitingForSong = false;   // start delay over, song still loading
 	void deactivateObject(GameObject* obj);
 	// GJBaseGameLayer::positionUIObjects (:444377), once per level session: lays every 3613 UI Settings trigger's target
 	// groups out in screen space and marks them as UI objects (GameObject::_isUIObject)
