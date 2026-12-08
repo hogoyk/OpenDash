@@ -36,10 +36,20 @@ jobs:
           key: web
           max-size: 2G
       - name: Build
-        run: ./build.sh --platform web
+        run: |
+          set -o pipefail
+          ./build.sh --platform web 2>&1 | tee build.log
         env:
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      # (job logs need a GitHub sign-in; annotations are public: the first errors of a failed build, readable from the API)
+      - name: Errors
+        if: failure()
+        run: |
+          grep -n -i -E 'error|fatal|undefined' build.log | grep -v -i 'Werror\|-Wno-error\|error\.h\|_error\.' | head -n 12 | while IFS= read -r line; do
+            echo "::error title=build::${line:0:900}"
+          done
+          tail -n 25 build.log | while IFS= read -r line; do echo "::warning title=tail::${line:0:400}"; done
       - name: Site
         run: |
           out=game/build_web/bin/OpenDash
