@@ -772,6 +772,18 @@
           if (!r.ok) throw new Error(index + ': HTTP ' + r.status);
           return r.json();
         }).then(function(doc) {
+          // ?resdir=<path>: an unpacked Resources folder on this server (a self-hosted copy, local testing), listed in
+          // <path>/files.json as [[path, size], ...]; each file a lazy file read from there by path
+          var resdir = qs.get('resdir');
+          if (!doc && resdir) return fetch(resdir.replace(/\/?$/, '/') + 'files.json').then(function(r) {
+            if (!r.ok) throw new Error('resdir files.json: HTTP ' + r.status);
+            return r.json();
+          }).then(function(list) {
+            var base = resdir.replace(/\/?$/, '/'), files = {};
+            list.forEach(function(e) { files[e[0]] = { size: e[1], url: base + e[0].split('/').map(encodeURIComponent).join('/') }; });
+            local = files;
+            idx = { blobs: [], boot: [], files: list.map(function(e) { return [e[0], -1, 0, e[1], e[1]]; }) };
+          });
           if (!doc) return Module.odPickLocal().then(function(files) {
             local = files;
             // (pack-like entries [path, blob -1, 0, size, size]: levelFiles() and the icon list read them)
@@ -826,7 +838,7 @@
 
         // local mode's synchronous read: the whole file, through a blob: URL (FileReaderSync is for workers only)
         function readLocalSync(path, file) {
-          var t0 = performance.now(), url = URL.createObjectURL(file);
+          var t0 = performance.now(), url = file.url || URL.createObjectURL(file);
           try {
             var x = new XMLHttpRequest();
             x.open('GET', url, false);
@@ -841,14 +853,15 @@
             console.error('[assets] could not read ' + path + ': ' + err);
             throw new FS.ErrnoError(29);   // EIO
           } finally {
-            URL.revokeObjectURL(url);
+            if (!file.url) URL.revokeObjectURL(url);
           }
         }
         // local mode's read ahead: the bytes, asynchronously, so the synchronous read never happens
         function prefetchLocal(node) {
           if (!node || !node.odLocal || node.odComp || node.odLoading) return Promise.resolve();
           node.odLoading = true;
-          return node.odLocal.arrayBuffer().then(function(b) {
+          var f = node.odLocal;
+          return (f.url ? fetch(f.url).then(function(r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }) : f.arrayBuffer()).then(function(b) {
             if (node.odLocal && !node.odComp) { node.odComp = new Uint8Array(b); stats.prefetched++; }
           }).catch(function() {}).then(function() { node.odLoading = false; });
         }
