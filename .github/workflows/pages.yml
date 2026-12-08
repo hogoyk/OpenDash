@@ -38,7 +38,8 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          ./build.sh --platform web 2>&1 | tee build.log
+          # WebGL only: the default renderer on the web (WebGPU is opt-in, ?gpu=webgpu), no naga needed, a smaller wasm
+          ./build.sh --platform web --gl 2>&1 | tee build.log
         env:
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
