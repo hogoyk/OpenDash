@@ -164,7 +164,7 @@
           return canvas;
         })(),
         setStatus: function(text) {
-          if (!text) return;
+          if (!text || Module.odPicking) return;   // (the folder picker's own prompt stays until a folder is chosen)
           var m = text.match(/([^(]+)\((\d+(\.\d+)?)\/(\d+)\)/);
           if (m) {
             var done = parseFloat(m[2]), total = parseFloat(m[4]);
@@ -478,7 +478,8 @@
           ui.appendChild(note); ui.appendChild(again); ui.appendChild(btn); ui.appendChild(input);
           box.appendChild(ui);
           bar.style.display = 'none';
-          statusElement.textContent = 'Geometry Dash files needed';
+          Module.odPicking = true;
+          statusElement.textContent = 'Choose your Geometry Dash Resources folder';
           function counting(n) { statusElement.textContent = 'Reading your Geometry Dash folder... ' + n + ' files'; }
           function finish(list) {
             var files = resourcesOf(list);
@@ -488,6 +489,7 @@
               return;
             }
             box.removeChild(ui);
+            Module.odPicking = false;
             bar.style.display = '';
             statusElement.textContent = 'Starting...';
             resolve(files);
