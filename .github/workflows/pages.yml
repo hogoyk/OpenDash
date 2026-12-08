@@ -1,0 +1,65 @@
+name: Pages
+
+# The web build on GitHub Pages, on every push to main. The site carries OpenDash only: the player picks the Resources
+# folder of their own Geometry Dash in the page (local mode, shell_opendash.html).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: lukka/get-cmake@latest
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 6.0.13
+          actions-cache-folder: emsdk-cache
+      # the engine checkout (with this repo's overlay copied over it) and the shader compiler: fetched once per change
+      - uses: actions/cache@v4
+        with:
+          path: axmol-v3
+          key: axmol-${{ hashFiles('engine/AXMOL_COMMIT', 'engine/overlay/**') }}
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: web
+          max-size: 2G
+      - name: Build
+        run: ./build.sh --platform web
+        env:
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      - name: Site
+        run: |
+          out=game/build_web/bin/OpenDash
+          mkdir site
+          cp -rL "$out"/. site/
+          rm -f site/*.symbols
+          mv site/OpenDash.html site/index.html
+          cp game/proj.wasm/{coi-sw.js,manifest.json,robots.txt,favicon.ico,apple-touch-icon.png,icon-192.png,icon-512.png,icon-maskable-512.png} site/
+          touch site/.nojekyll
+          ls -la site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
